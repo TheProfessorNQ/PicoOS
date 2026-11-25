@@ -1,0 +1,14 @@
+id = "9ba3915b-16a9-48ea-89ef-b96e605d1603"
+name = "Network Files"
+version = "0.2.0"
+author = "PicoOS Project"
+description = "Conformance app for OS-owned SMB file export and import."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 2048
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

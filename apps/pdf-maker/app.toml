@@ -1,0 +1,14 @@
+id = "4c2d88e6-7150-44ea-9b7e-88ef03127f6d"
+name = "PDF Maker"
+version = "0.2.0"
+author = "PicoOS Project"
+description = "Creates or prints a streamed multi-symbol inspection report through PicoOS services."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 512
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

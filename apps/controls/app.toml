@@ -1,0 +1,17 @@
+id = "c8a84cf1-f0c7-4704-a3d1-9d2a3305817b"
+name = "Controls Demo"
+version = "0.4.5"
+author = "PicoOS Project"
+description = "Interactive reference for the allocation-free PicoOS UI controls."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 20480
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"
+
+[resources]
+directory = "resources"

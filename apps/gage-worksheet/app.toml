@@ -1,0 +1,14 @@
+id = "e0f7d2b5-9f7f-4f60-bd4e-d9cba4c61e81"
+name = "Gage Worksheet"
+version = "0.3.0"
+author = "PicoOS Project"
+description = "Build part-feature worksheets for STAB and GO/NO-GO elements, record actuals, and export CSV."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 36864
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

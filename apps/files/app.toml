@@ -1,0 +1,14 @@
+id = "ae87ac02-8d6a-40f7-87dd-73409e24b185"
+name = "Files Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Conformance check for scoped and recoverable application files."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 2048
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

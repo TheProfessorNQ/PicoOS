@@ -1,0 +1,14 @@
+id = "59e82a14-bdcf-4900-a9f5-bb9122b7c229"
+name = "Universal Remote"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Saved-device IR remote with raw learning and compact protocol encoders."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

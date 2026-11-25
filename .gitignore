@@ -1,0 +1,49 @@
+# Build products
+/build/
+/out/
+/dist/
+/outputs/*
+!/outputs/5e-reference-sources/
+/outputs/5e-reference-sources/*
+!/outputs/5e-reference-sources/manifest.json
+!/outputs/5e-reference-sources/README.md
+!/outputs/5e-reference-sources/license/
+!/outputs/5e-reference-sources/dnd-2014/
+!/outputs/5e-reference-sources/dnd-2024/
+/outputs/5e-reference-sources/dnd-*/*
+!/outputs/5e-reference-sources/dnd-2014/open5e-srd-2014/
+!/outputs/5e-reference-sources/dnd-2024/open5e-srd-2024/
+
+# Local captures, device backups and scratch files
+/.codex-attachments/
+/SD Backup/
+/tmp/
+__pycache__/
+*.pyc
+
+# Local toolchains and downloaded dependencies
+/.deps/
+/.downloads/
+
+# CMake and IDE state
+CMakeUserPresets.json
+/.vs/
+/.vscode/
+*.user
+*.suo
+
+# Generated application and SD-card outputs
+*.capp
+/sdcard/apps/*
+!/sdcard/apps/.gitkeep
+!/sdcard/apps/loader-check.capp
+/sdcard/picoos/*
+!/sdcard/picoos/*.example
+/sdcard/data/*
+!/sdcard/data/.gitkeep
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*~

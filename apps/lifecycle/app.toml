@@ -1,0 +1,14 @@
+id = "fdac333f-a90c-40b1-9f5e-5b50d2e4cecf"
+name = "Lifecycle Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Conformance check for runtime lifecycle and optional external memory."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

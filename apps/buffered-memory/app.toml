@@ -1,0 +1,12 @@
+id = "2f1a9204-9118-4c98-952b-85b7c96dae21"
+name = "Memory Check"
+version = "0.2.0"
+author = "PicoOS Project"
+description = "Two full-bank patterns, each held idle for 60 seconds before readback."
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -1,0 +1,21 @@
+; Private, fully preloaded SPI-mode-0 PSRAM burst. No wrap/restart while enabled.
+; Four TX words: bit-count-minus-one, wire[0..3], wire[4..7], spare.
+; OUT/IN shift LEFT with 32-bit autopull/autopush, separate four-word FIFOs.
+; Complete RX is floor(bits/32)+1 words; final PUSH happens AFTER CE goes high.
+; SET = GP20 CE, side-set = GP21 clock, OUT = GP2, IN = GP3.
+.pio_version 0
+.program picoos_serial_psram
+.side_set 1
+pull block          side 0
+out x, 32           side 0
+pull block          side 0
+set pins, 0         side 0
+bitloop:
+out pins, 1         side 0 [2]
+in pins, 1          side 1 [1]
+jmp x-- bitloop     side 1
+nop                 side 0 [7]
+set pins, 1         side 0
+push block          side 0
+finished:
+jmp finished        side 0

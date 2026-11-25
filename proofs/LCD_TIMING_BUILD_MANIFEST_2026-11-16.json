@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-16",
+  "purpose": "LCD CS timing correction",
+  "physical_target": "standard Pico 2 W in PicoCalc",
+  "physical_result": "Diagnostic RGB/text and full Stage 1 home/arrows confirmed; remaining acceptance open",
+  "images": [
+    {
+      "target": "pico2w",
+      "bin_bytes": 996960,
+      "bin_sha256": "C640304A2E2DB8F9469493E5A47C8F4D00E794F018D98EEDA3B03024F0B30A3D",
+      "uf2_sha256": "A58A040FB186BB43A39A419DEB5D96188A93D2DDAA9B6608910EA315DB69482B"
+    },
+    {
+      "target": "pico2w-stage2",
+      "bin_bytes": 1006488,
+      "bin_sha256": "786342ADB04C1C94F144910289C63F9F945130BA72407EE6C1A7FC1510113F6E",
+      "uf2_sha256": "45B1C84124C7E5CBF0C7DA2329DE0FA94BCC66D0364102E882FC0FE7C55EF29C"
+    },
+    {
+      "target": "pico2w-recovery-validation",
+      "bin_bytes": 1006696,
+      "bin_sha256": "B9A2B051CD6DCBFD8DAAAD8CCECA97CA2DAA1EE1D4673E81A933F24DA507B37A",
+      "uf2_sha256": "94D1CD5D3B64F3306E9A026D81C0A1CC7904AE295C43D53FB53BB57C17AAF3B9"
+    },
+    {
+      "target": "pico2w-validation-storage",
+      "bin_bytes": 1006936,
+      "bin_sha256": "550B32CDEF8A731B7790B72614DD77A2983279714227D36CFA056D8D88C11FA4",
+      "uf2_sha256": "8D66FAB269AE1F07066418C7D1F1FD737685CBCF669B056197C180C781378BEB"
+    },
+    {
+      "target": "pico2w-validation-printing",
+      "bin_bytes": 1008968,
+      "bin_sha256": "2DA8E11936B0393263E724957BA45DAA96476FEBA1723D7B621B8A73542DE2F3",
+      "uf2_sha256": "C37140C5D4BDB164D7FD0162FB6235368F161FCAAAEA57C5F5C0173DDD66D7A2"
+    },
+    {
+      "target": "pico2w-validation-file-exchange",
+      "bin_bytes": 1006912,
+      "bin_sha256": "B7D76602DCAC3541D7698BE04DD842B0AF2F5DEE531721044F31540814CA2A4B",
+      "uf2_sha256": "1C332EE60C770BB73D2F299FA875B4792BABC1A1D561E61304C16D9E1A82AD56"
+    },
+    {
+      "target": "pico2w-validation-combined",
+      "bin_bytes": 1009072,
+      "bin_sha256": "41CBA2FDACBEE1CCE0BED007712A3D0DE141BE24920DEA007B1C857BD85BC9E9",
+      "uf2_sha256": "C44BBF8183DF036B452318F4DF2E951384350A25B42543AC27D5233E9961A54B"
+    }
+  ]
+}

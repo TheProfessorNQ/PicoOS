@@ -1,0 +1,17 @@
+id = "b6e99a83-2714-47cb-9c14-bb49ca74871d"
+name = "D&D Companion"
+version = "0.3.3"
+author = "PicoOS Project"
+description = "Dice roller, searchable 2014 and 2024 reference articles, and bookmarks."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 32768
+heap_bytes = 0
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"
+
+[resources]
+directory = "resources"

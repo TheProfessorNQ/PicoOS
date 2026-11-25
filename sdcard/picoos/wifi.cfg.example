@@ -1,0 +1,13 @@
+# Rename this file to wifi.cfg to enable optional network time synchronization.
+ssid=Your Wi-Fi name
+password=Your Wi-Fi password
+ntp_server=pool.ntp.org
+
+# Optional SMB export destination. Remove the leading # from all required
+# fields to configure it. The password is plain text on this SD card.
+# smb_server=nas.example.net
+# smb_share=Exports
+# smb_user=picoos
+# smb_password=Use a dedicated restricted account
+# smb_domain=WORKGROUP
+# smb_root=Reports

@@ -1,0 +1,14 @@
+id = "8e268f8c-b7d8-4f0d-99b3-2e915c4dc8e1"
+name = "Hello"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Minimal native application used to verify the Calc ABI and loader."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 4096
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

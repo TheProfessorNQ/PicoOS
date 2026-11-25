@@ -1,0 +1,14 @@
+id = "a24bac74-2828-45d6-93a2-252eedb73eb8"
+name = "Accessory Test"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Conformance app for logical I2C/SPI leases and virtual infrared jobs."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

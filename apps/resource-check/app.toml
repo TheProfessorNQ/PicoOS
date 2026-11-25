@@ -1,0 +1,17 @@
+id = "8eb2464a-5111-4e68-9cbb-d4799c3aa170"
+name = "Resource Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Conformance check for immutable files embedded in an app package."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"
+
+[resources]
+directory = "resources"

@@ -1,0 +1,12 @@
+id = "d5fcf126-7216-4aa4-9def-b34c25fc1503"
+name = "BLE Data Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Unpaired BLE 20-byte echo diagnostic; not the MODUS application."
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

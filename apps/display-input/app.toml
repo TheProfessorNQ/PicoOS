@@ -1,0 +1,14 @@
+id = "75a87ce4-8904-49fc-8d4d-c9325fd6ae10"
+name = "Display + Input"
+version = "0.2.0"
+author = "PicoOS Project"
+description = "Display colors and a live log of presses, releases, repeats, text and modifiers."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 2048
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

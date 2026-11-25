@@ -1,0 +1,14 @@
+id = "0645d47a-a16c-4306-b29b-f9804e8140a8"
+name = "BOOTP Assign"
+version = "0.1.1"
+author = "PicoOS Developer"
+description = "Assign BOOTP or DHCP addresses to a selected device over Ethernet."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 2048
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

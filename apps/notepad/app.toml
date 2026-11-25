@@ -1,0 +1,14 @@
+id = "2bb70c85-46b8-4d70-b345-c5fdd56ec12c"
+name = "Notepad"
+version = "0.4.0"
+author = "PicoOS Project"
+description = "A single-document UTF-8 editor with SD load/save and OS-owned share export."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -1,0 +1,14 @@
+id = "__UUID__"
+name = "__NAME__"
+version = "0.1.0"
+author = "__AUTHOR__"
+description = "A native PicoOS application."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 2048
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -1,0 +1,5 @@
+#pragma once
+#define ENABLE_BLE
+#define ENABLE_CLASSIC
+#define ENABLE_LE_SECURE_CONNECTIONS
+#define HCI_ACL_PAYLOAD_SIZE 1024

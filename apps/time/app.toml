@@ -1,0 +1,14 @@
+id = "393cd85f-e294-4d47-b2e5-eb62b4010087"
+name = "Time Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Conformance check for known and unknown wall-clock behavior."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

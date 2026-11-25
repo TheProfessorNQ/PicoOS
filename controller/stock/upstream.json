@@ -1,0 +1,67 @@
+{
+  "upstream": "https://github.com/clockworkpi/PicoCalc",
+  "commit": "fdcfe2c87a56b6dbcd540e91de1161d483872af9",
+  "path": "Code/picocalc_keyboard",
+  "files": [
+    {
+      "name": "backlight.h",
+      "sha256": "0EB1F4C89B42CD0F66AD424697474150A2D6DEC5FE45BB69A2223A0DAF35698E"
+    },
+    {
+      "name": "backlight.ino",
+      "sha256": "43B61555279C8B7CD91CFC13700FBAFDA1EE43D596D8FA73D7A683DF25965B2B"
+    },
+    {
+      "name": "battery.h",
+      "sha256": "243CFBA6BC80F673A2BE0CA65693E40AF608F45632D9044F5049935D31A73C41"
+    },
+    {
+      "name": "battery.ino",
+      "sha256": "A614C1C7BD233144D7ABAADF0BDAE934CE81F3E2758F5FD2A91EA2EA2CC835C2"
+    },
+    {
+      "name": "conf_app.h",
+      "sha256": "69D58F3C004859863B39EC6055A9201D9C74A18C277C007C6B0F3F9FD783D466"
+    },
+    {
+      "name": "fifo.h",
+      "sha256": "13FA7985AE25C4106768A6C3A5AAA3A86955DF609F792046110C0750AC9699AE"
+    },
+    {
+      "name": "fifo.ino",
+      "sha256": "7312B9037FBDCD9080AEE3D460D38564521759506B2149A2F9F6E670C122E273"
+    },
+    {
+      "name": "keyboard.h",
+      "sha256": "FE6CCBF3F819E952C0BC21AA7228C308685D4867EFC5F48F5B3B493541F7B42F"
+    },
+    {
+      "name": "keyboard.ino",
+      "sha256": "BDBCE418137AA6B826FBC41FD89C4BAC1607B4F7202E1F45780E29930BF8E2BE"
+    },
+    {
+      "name": "picocalc_keyboard.ino",
+      "sha256": "7B2826A9957511BF4377B2B0086BE99F533D8003447D68FB37973C163027F394"
+    },
+    {
+      "name": "pins.h",
+      "sha256": "22CCB03E545F66AC12B14E6C046A25DFF68DC3AEC615F371A7E3BCD7C199B489"
+    },
+    {
+      "name": "port.h",
+      "sha256": "4F4660E0B32B2B8529E4978A605CA60EEB9E6A60B1022E9D3BAC24D375ED6FF9"
+    },
+    {
+      "name": "port.ino",
+      "sha256": "725FE7CECD42FAB19BF7F08F9C910B9C78493E7B010D2BF1717CB674B08ECEDC"
+    },
+    {
+      "name": "reg.h",
+      "sha256": "29ADB634AEB0632A2DEF6149E14146A1281C916D6DA9A4D320291CD6E2D8FC6E"
+    },
+    {
+      "name": "reg.ino",
+      "sha256": "2846F6BB66B3FB7675B682A9B4D1009B2DB872D25692AE4CB6D4D01458C33904"
+    }
+  ]
+}

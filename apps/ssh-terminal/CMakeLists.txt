@@ -1,0 +1,5 @@
+include(../../cmake/SshLibraries.cmake)
+add_library(picoos_ssh_terminal MODULE src/main.cpp)
+target_link_libraries(picoos_ssh_terminal PRIVATE calc::app_sdk picoos_ssh_libraries)
+calc_set_project_warnings(picoos_ssh_terminal)
+set_target_properties(picoos_ssh_terminal PROPERTIES PREFIX "" OUTPUT_NAME "picoos-ssh-terminal")

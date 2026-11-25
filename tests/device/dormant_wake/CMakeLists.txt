@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.13)
+include($ENV{PICO_SDK_PATH}/pico_sdk_init.cmake)
+project(dormant_wake LANGUAGES C CXX ASM)
+pico_sdk_init()
+set(hal_root ${CMAKE_CURRENT_LIST_DIR}/../../../firmware/src)
+add_executable(dormant_wake main.cpp ${hal_root}/hal/dormant.cpp)
+target_include_directories(dormant_wake PRIVATE ${hal_root})
+target_link_libraries(dormant_wake pico_stdlib hardware_clocks hardware_pll
+    hardware_rosc hardware_powman hardware_pio)
+pico_set_binary_type(dormant_wake no_flash)
+pico_enable_stdio_usb(dormant_wake 1)
+pico_enable_stdio_uart(dormant_wake 0)
+pico_add_extra_outputs(dormant_wake)

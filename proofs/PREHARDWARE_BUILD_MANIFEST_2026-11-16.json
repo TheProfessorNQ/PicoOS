@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-16",
+  "target": "pico2w",
+  "host_tests_passed": 97,
+  "native_packages": 22,
+  "negative_configuration_checks": 6,
+  "images": [
+    {
+      "mode": "ordinary",
+      "bin_bytes": 996688,
+      "libc_initial_headroom_bytes": 59852,
+      "bin_sha256": "7E49EF13ED1EAC5600E9130D83A9700F01773B8567C8960AE847D2190401A723",
+      "uf2_sha256": "F9F1CEDDBA8A71AA4B59248CABC1EFCD1164EB606496EC7C08CBAF14B7F7696C",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "stage2",
+      "bin_bytes": 1006200,
+      "libc_initial_headroom_bytes": 59852,
+      "bin_sha256": "690420266D611BC795465D920BD8930AE06CC70D17B7CD92C64C41F65C252CA5",
+      "uf2_sha256": "7798ADDD6F8E6FFECF47A7FC302AE4E0BD3276F68BE2FF336D82D37FCE24C9B7",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "recovery-validation",
+      "bin_bytes": 1006408,
+      "libc_initial_headroom_bytes": 59852,
+      "bin_sha256": "7CC9BB4CDFDD074172D42344CCD17B9438DC5073D7A2A52B3AA2158C190FD4A8",
+      "uf2_sha256": "7B29EB09B7543D34C6B5ABC5F320CD897151E020D8A9B84CD2DB4AA83FEE121C",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "validation-storage",
+      "bin_bytes": 1006648,
+      "libc_initial_headroom_bytes": 59852,
+      "bin_sha256": "C79511D8779727B5A46C82E50D9D2101720C433A2DB73DDC033B925EDC646BCA",
+      "uf2_sha256": "2CFA179EB6243236FB79F92E88227AC59979744A1728B1A8D732CE9DF73A329F",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "validation-printing",
+      "bin_bytes": 1008680,
+      "libc_initial_headroom_bytes": 59848,
+      "bin_sha256": "702B0D7B18E16124D211682F56844B7A6D82FE2C2817303D49BBE94A67BF7617",
+      "uf2_sha256": "820360568E0AF11A1D2CBE48C5724945D1DA0F83C3A0A3C0E09664F6F80408F6",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "validation-file-exchange",
+      "bin_bytes": 1006624,
+      "libc_initial_headroom_bytes": 59852,
+      "bin_sha256": "DB4BA295DEFAC83F1D1CFF9FBBE79103BF68B2BF9C081A8517120FE8F1563185",
+      "uf2_sha256": "4826F65AB160D167B4300C8B7AD2A2C858824A4C2E186F8FA5A8BE96AA3EB8B4",
+      "physical_validation": "pending"
+    },
+    {
+      "mode": "validation-combined",
+      "bin_bytes": 1008784,
+      "libc_initial_headroom_bytes": 59848,
+      "bin_sha256": "10FBDB32F6E8FC4ECBCE63B565D757836A100FB9BFB76B1B0D5134D1D1292DCF",
+      "uf2_sha256": "1CC63C02688242869D689830B0229822B91C823B17B13B188E09202E389518B4",
+      "physical_validation": "pending"
+    }
+  ]
+}

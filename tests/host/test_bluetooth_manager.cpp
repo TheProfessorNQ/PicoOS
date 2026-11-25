@@ -1,0 +1,112 @@
+#include "app/bluetooth.hpp"
+#include <btstack_tlv.h>
+#include <ble/le_device_db.h>
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <vector>
+using calc::app::bluetooth::Manager;
+namespace calc::app::bluetooth {
+// This target exercises Manager itself, with radio I/O replaced. The real
+// transport sets the same flag only after registering its complete ATT table.
+class HidTransport { public: static void ready(Manager& m){m.host_profile_ready_=true;} };
+}
+#include "bluetooth_stubs/radio_fixture.hpp"
+int main(){
+    {
+        using namespace calc::bluetooth;
+        std::vector<std::uint8_t> p(36);p[7]=2;p[8]=1;p[20]=3;
+        require(calc::app::bluetooth::selected_le_peer(p.data(),Address{{0,0,0,0,0,1},AddressKind::le_public}),"resolved identity accepted");
+        require(calc::app::bluetooth::selected_le_peer(p.data(),Address{{0,0,0,0,0,3},AddressKind::le_random}),"selected private address accepted");
+        require(!calc::app::bluetooth::selected_le_peer(p.data(),Address{{0,0,0,0,0,1},AddressKind::le_random}),"address type mismatch rejected");
+        require(!calc::app::bluetooth::selected_le_peer(p.data(),Address{{},AddressKind::le_random}),"zero private address rejected");
+    }
+    Manager m;require(m.initialize(true,true),"initialize");
+    require(power_on==0 && m.status()==calc::app::bluetooth::Status::sleeping,"enabled Bluetooth starts asleep");
+    require(m.set_enabled(false) && !m.enabled() && !m.request_radio() && power_on==0,"saved disabled preference suppresses demand");
+    require(m.set_enabled(true) && m.enabled() && power_on==0,"enabling remains demand driven");
+    require(!m.request_radio() && power_on==1,"demand starts asynchronous controller");event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(!m.pair_new_host(),"advertised without HID profile");
+    calc::app::bluetooth::HidTransport::ready(m);
+    require(m.claim_profile() && !m.pair_new_host(),"pairing stole profile");m.release_profile();
+    clock_ms=0xFFFFFF00U;require(m.pair_new_host() && advertising && bondable,"explicit pairing window");
+    clock_ms+=60000;m.poll();require(!advertising && !bondable && m.activity()==Manager::Activity::idle,"pair window timeout/wrap");
+    require(m.pair_new_host(),"restart pairing");m.cancel();require(!advertising && !bondable,"cancel advertising");
+    require(m.pair_new_host(),"connect setup");connect();require(m.owns_pairing_connection(42) && pairing==1 && !advertising,"incoming connection owner");
+    compare();require(m.activity()==Manager::Activity::confirm_code && m.passkey()==123456,"numeric comparison");
+    require(m.confirm() && confirmed==1,"confirmation");paired();
+    require(m.activity()==Manager::Activity::paired && m.model().saved_count()==1 &&
+        static_cast<bool>(m.model().pending_alias_prompt()) && !metadata.empty() && disconnected==1,"authenticated host saved and disconnected");
+    drop();require(!m.owns_pairing_connection(42) && !bondable,"pair owner released");
+    require(!m.pair_new_host(),"alias prompt bypassed");
+    auto peer=m.model().pending_alias_prompt();require(m.model().dismiss_alias_prompt(peer)==calc::bluetooth::Result::ok,"alias dismiss");
+    require(m.pair_new_host(),"unconfirmed case setup");connect();paired();
+    require(m.activity()==Manager::Activity::failed,"unconfirmed pairing saved");drop();
+    require(m.pair_new_host(),"weak security setup");connect();compare();require(m.confirm(),"weak confirmation setup");
+    valid_security=false;paired();require(m.activity()==Manager::Activity::failed,"weak bond accepted");drop();
+    require(m.pair_new_host(),"power-off while pairing setup");connect();
+    m.shutdown();require(!advertising && !bondable && !m.owns_pairing_connection(42),"shutdown clears pairing connection");
+    valid_security=true;
+    require(m.initialize(true,true),"restart manager after shutdown rollback");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(m.pair_new_host(),"stale connection blocked pairing after shutdown");
+    m.cancel();
+    clock_ms+=15'001;m.poll();require(m.status()==calc::app::bluetooth::Status::stopping,"idle manager requests power off");
+    require(!m.request_radio(),"new demand during power-off waits for OFF event");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_OFF});require(m.status()==calc::app::bluetooth::Status::initializing,"demand during stop is not lost");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(m.claim_profile(),"active profile demand");clock_ms+=60'000;m.poll();
+    require(m.status()==calc::app::bluetooth::Status::ready,"owned profile prevents radio shutdown");m.release_profile();
+    m.cancel();
+    auto begin_classic=[&](){
+        require(m.start_scan(),"Classic discovery starts");
+        calc::bluetooth::ScanHandle row{};
+        const calc::bluetooth::Address address{{0,0,0,0,0,2},calc::bluetooth::AddressKind::classic};
+        require(m.model().observe({address,0,calc::bluetooth::Transport::classic,calc::bluetooth::Profile::none,"Serial peer",-30},row)==calc::bluetooth::Result::ok,"Classic scan row");
+        require(m.pair(row),"Classic selected peer starts dedicated bonding");
+        std::vector<std::uint8_t> connected(13);connected[0]=HCI_EVENT_CONNECTION_COMPLETE;connected[3]=43;connected[5]=2;event(connected);
+        require(m.activity()==Manager::Activity::pairing,"Classic link");
+    };
+    std::vector<std::uint8_t> classic_compare(12);classic_compare[0]=HCI_EVENT_USER_CONFIRMATION_REQUEST;classic_compare[2]=2;little_endian_store_32(classic_compare.data(),8,654321);
+    const std::vector<std::uint8_t> classic_done{GAP_EVENT_DEDICATED_BONDING_COMPLETED,0,0,2,0,0,0,0,0};
+    event(classic_compare);require(classic_rejection==1,"unsolicited comparison rejected");
+    begin_classic();event(classic_compare);require(m.activity()==Manager::Activity::confirm_code && m.passkey()==654321,"Classic numeric comparison visible");
+    require(m.confirm() && classic_confirmation==1,"Classic explicit confirmation");classic_key=true;event(classic_done);
+    require(m.activity()==Manager::Activity::paired && m.model().pending_alias_prompt(),"authenticated Classic peer saved");
+    const auto classic_peer=m.model().pending_alias_prompt();
+    require(m.model().set_peer_alias(classic_peer,"Workbench serial")==calc::bluetooth::Result::ok && m.persist_alias(classic_peer),"Classic alias persisted");
+    m.shutdown();m.model().reset_bluetooth();require(m.initialize(true,true),"restart Classic metadata owner");event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    calc::bluetooth::PeerHandle restored{};
+    for(std::size_t i=0;i<m.model().saved_count();++i){const auto* row=m.model().saved_peer_at(i);if(row->display_name()=="Workbench serial")restored=row->handle;}
+    require(restored && m.forget(restored) && !classic_key,"Classic alias restored and actual bond forgotten");
+    begin_classic();classic_key=true;event(classic_done);
+    require(m.activity()==Manager::Activity::failed && !classic_key,"unconfirmed Classic bond discarded");
+    begin_classic();event(classic_compare);require(m.confirm(),"weak Classic setup");classic_key=true;classic_key_type=UNAUTHENTICATED_COMBINATION_KEY_GENERATED_FROM_P192;event(classic_done);
+    require(m.activity()==Manager::Activity::failed && !classic_key,"unauthenticated Classic key discarded");
+    classic_key_type=AUTHENTICATED_COMBINATION_KEY_GENERATED_FROM_P256;
+    begin_classic();auto classic_passkey=classic_compare;classic_passkey[0]=HCI_EVENT_USER_PASSKEY_NOTIFICATION;event(classic_passkey);
+    require(m.enter_passkey_on_peer() && m.passkey()==654321 && m.confirm(),"Classic keyboard passkey displayed without numeric acceptance");
+    classic_key=true;event(classic_done);require(m.activity()==Manager::Activity::paired,"Classic keyboard passkey completion saved");
+    peer=m.model().pending_alias_prompt();if(peer)require(m.model().dismiss_alias_prompt(peer)==calc::bluetooth::Result::ok,"keyboard alias dismissed");
+    m.shutdown();require(m.initialize(true,true),"LE keyboard passkey setup");event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(m.pair_new_host(),"LE keyboard pairing start");connect();
+    std::vector<std::uint8_t> displayed(16);displayed[0]=SM_EVENT_PASSKEY_DISPLAY_NUMBER;displayed[2]=42;displayed[11]=1;little_endian_store_32(displayed.data(),12,234567);event(displayed,true);
+    require(m.enter_passkey_on_peer() && m.passkey()==234567,"LE keyboard displays passkey");
+    paired();require(m.activity()==Manager::Activity::paired,"LE passkey completion accepted with authenticated bond");drop();
+    m.shutdown();
+    require(m.initialize(true,true),"standby setup");
+    require(!m.request_radio(),"asynchronous radio start");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    m.standby(true);
+    require(!m.request_radio() && !m.standby_ready(),"standby blocks demand until actual OFF acknowledgement");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_OFF});
+    require(m.standby_ready() && m.enabled(),"standby preserves user permission but powers off radio");
+    m.standby(false);
+    require(m.status()==calc::app::bluetooth::Status::sleeping,"wake does not automatically reconnect");
+    require(!m.request_radio(),"new explicit demand starts radio");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(m.request_radio(),"radio usable after standby");m.shutdown();
+    std::cout<<"actual Bluetooth Manager host-pairing tests passed\n";
+}

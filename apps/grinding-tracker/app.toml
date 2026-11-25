@@ -1,0 +1,14 @@
+id = "860251af-bc4e-4764-b5d0-e802ff34c754"
+name = "Grind Tracker"
+version = "0.6.0"
+author = "PicoOS Project"
+description = "Map measured and best-fit-plane points on saved fixture blocks and calculate a live grinder dial target."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 49152
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

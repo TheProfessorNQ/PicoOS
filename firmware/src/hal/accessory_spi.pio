@@ -1,0 +1,14 @@
+;
+; Full-duplex, 8-bit, MSB-first SPI mode 0 for the PicoCalc J703 accessory bus.
+; The two-instruction timing follows Raspberry Pi's BSD-3-Clause pico-examples
+; PIO SPI design. Chip select remains ordinary OS-owned GPIO so a transaction
+; can contain several bounded chunks.
+;
+.pio_version 0
+.program picoos_accessory_spi
+.side_set 1
+
+; SCK is the side-set pin, MOSI is OUT pin 0, and MISO is IN pin 0.
+; Four PIO cycles per SPI bit. Stalling for data always leaves SCK low.
+out pins, 1 side 0 [1]
+in pins, 1 side 1 [1]

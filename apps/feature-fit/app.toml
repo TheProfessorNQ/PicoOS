@@ -1,0 +1,14 @@
+id = "2b7e0ca4-6318-4b9c-a46b-9389dc72ee21"
+name = "Feature Fit"
+version = "0.1.1"
+author = "PicoOS Project"
+description = "Fit saved 2D and 3D point sets; compare geometric least squares, absolute and minimax results."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 57344
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -1,0 +1,14 @@
+id = "b52eae21-2644-4bbb-b6e4-f3a63cfb5401"
+name = "Character Map"
+version = "0.3.0"
+author = "PicoOS Project"
+description = "Browse every extended symbol built into the PicoOS UTF-8 display font."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

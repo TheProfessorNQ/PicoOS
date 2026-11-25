@@ -1,0 +1,201 @@
+{
+  "schema_version": 2,
+  "supported_host": {
+    "operating_system": "Windows 10 or 11",
+    "architecture": "x86_64",
+    "powershell_minimum": "7.4",
+    "cmake_minimum": "3.24",
+    "ninja_minimum": "1.11",
+    "cpp_standard": "C++20"
+  },
+  "system_dependencies": {
+    "windows_net_framework_dhcp_helper": {
+      "version": "4.8 (Windows-serviced)",
+      "verified_compiler_file_version": "4.8.9232.0",
+      "source": "Microsoft Windows .NET Framework installation",
+      "compiler_path": "%WINDIR%/Microsoft.NET/Framework64/v4.0.30319/csc.exe",
+      "optional": true,
+      "purpose": "Standalone isolated PC DHCP/BOOTP helpers and Windows screenshot viewer (WinForms, Drawing, SerialPort); no firmware dependency or automatic installation"
+    },
+    "visual_studio": {
+      "version": "2022",
+      "edition": "Any edition",
+      "required_components": [
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        "Microsoft.VisualStudio.Component.Windows11SDK.26100"
+      ],
+      "purpose": "Host C/C++ compiler, linker, Windows SDK, CMake and Ninja"
+    },
+    "git": {
+      "minimum": "2.40",
+      "purpose": "Source control and fetching the Pico SDK with pinned submodules"
+    }
+  },
+  "local_dependencies": {
+    "stm32flash": {
+      "version": "0.7",
+      "optional": true,
+      "purpose": "Manual exact-unit STM32 ROM-loader backup, restore and initial installation; never linked into firmware",
+      "archive_url": "https://sourceforge.net/projects/stm32flash/files/stm32flash-0.7-binaries.zip/download",
+      "archive_sha256": "8402E0202B096119A1F7D1F53D3D6058982DA553FDFD8412B89E5A9572D7F6BF",
+      "install_directory": ".deps/stm32flash-0.7",
+      "executable": "stm32flash-0.7-binaries/stm32flash.exe",
+      "executable_sha256": "0CC4686635AA7E83F9EB556FD71C693427578147E8E04D9E7A9212E5DC7DC210",
+      "installation": "Manual official browser download and checksum verification; not installed by bootstrap.ps1"
+    },
+    "pico_sdk": {
+      "version": "2.3.1",
+      "commit": "079c6f39023649b154152db30f1d781e884879bc",
+      "repository": "https://github.com/raspberrypi/pico-sdk.git",
+      "install_directory": ".deps/pico-sdk",
+      "recursive_submodules": true
+    },
+    "btstack": {
+      "version": "pico-sdk-2.3.1-submodule",
+      "commit": "eb0bb8b5ea6d234ccb940313b47f7a5c3b4e20ec",
+      "repository": "https://github.com/bluekitchen/btstack.git",
+      "install_directory": ".deps/pico-sdk/lib/btstack",
+      "provided_by": "pico_sdk",
+      "license": "BTstack with Raspberry Pi supplemental Pico-product license",
+      "purpose": "Resident Bluetooth Classic and BLE foundation for the Pico SDK CYW43 radio integration"
+    },
+    "arm_gnu_toolchain": {
+      "purpose": "Pinned RP2350 compiler and runtime, including Calculator's statically linked newlib libm and c_nano; no separately downloaded math library",
+      "math_runtime_version": "newlib 4.5.0 (bundled by Arm)",
+      "math_notice_source": "https://sourceware.org/newlib/COPYING.NEWLIB",
+      "math_notice_path": "apps/calculator/licenses/newlib.txt",
+      "math_notice_sha256": "9A59B4EE3AF067045FE0EA78786201C42D54756FE48CBCCF44F3DFC398474717",
+      "version": "15.2.rel1",
+      "compiler_version": "15.2.1",
+      "archive_url": "https://armkeil.blob.core.windows.net/developer/files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi.zip",
+      "archive_sha256": "7936CAC895611023FFB22A64B8E426098C7104CB689778C1894572CA840B9ECE",
+      "install_directory": ".deps/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi"
+    },
+    "picotool": {
+      "version": "2.3.1",
+      "release": "v2.3.1-0",
+      "archive_url": "https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/picotool-2.3.1-x64-win.zip",
+      "archive_sha256": "68730BE0813F8F35BE2CCA147CF7F1572662D5DCF0F5BA468E02A6DD9E85DB2B",
+      "install_directory": ".deps/pico-tools"
+    },
+    "python_build_tool": {
+      "version": "3.13.17",
+      "purpose": "Build-only interpreter required by the Pico SDK for RP2350 boot-stage generation; never installed on Calc",
+      "archive_url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+      "archive_sha256": "9E35319BFFEDAB8B36AD44D8F377CB4F1733BCEC257A0B6D04D94F01486DDB38",
+      "install_directory": ".deps/python-build"
+    },
+    "arduino_cli": {
+      "version": "1.5.1",
+      "commit": "01f3d4f2b",
+      "purpose": "Build-only command-line frontend for the separate PicoCalc STM32 controller firmware; never installed on the Calc or linked into PicoOS applications",
+      "archive_url": "https://github.com/arduino/arduino-cli/releases/download/v1.5.1/arduino-cli_1.5.1_Windows_64bit.zip",
+      "archive_sha256": "FABE42E0EB04D00E776A66178299FF95A46C623DBC260F997E58FD514853DD40",
+      "install_directory": ".deps/arduino-cli-1.5.1",
+      "config_file": ".deps/arduino-cli.yaml",
+      "data_directory": ".deps/arduino-data",
+      "user_directory": ".deps/arduino-user",
+      "downloads_directory": ".downloads/arduino-staging"
+    },
+    "stm32_arduino_core": {
+      "version": "2.10.0",
+      "commit": "db4fdcc0f2b938cb8b797c50ade8b5cd886c5037",
+      "package": "STMicroelectronics:stm32",
+      "board_manager_url": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json",
+      "archive_url": "https://github.com/stm32duino/Arduino_Core_STM32/releases/download/2.10.0/STM32-2.10.0.tar.bz2",
+      "archive_sha256": "FDA5A8BBCE8220F7321F748CED0BFAED0C47CBF6182A30E1C5A1B1A925962C4B",
+      "fqbn": "STMicroelectronics:stm32:GenF1:pnum=GENERIC_F103R8TX,xserial=generic,usb=none,xusb=FS,opt=osstd,dbg=none,rtlib=nano,upload_method=serialMethod",
+      "i2c_completion_adapter": {
+        "upstream_file": "system/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_i2c.c",
+        "upstream_sha256": "116801A68FF67F2F78EBC135D0016F0ABB50C56987C366A5D6EB499774AC9E7A",
+        "source": "controller/stock/picocalc_keyboard/picoos_i2c_irq.cpp",
+        "mechanism": "Stock-derived builds only: event-handler linker wrapper completes zero-count BTF slave transfers and STOP listen completion after Wire RX callback rearm; upstream files unchanged"
+      },
+      "transitive_tools": [
+        { "name": "xpack-arm-none-eabi-gcc", "version": "14.2.1-1.1", "archive_sha256": "0B2D496B383BA578182EB57B3F7D35FF510E36EDA56257883B902FA07C3BBA55" },
+        { "name": "xpack-openocd", "version": "0.12.0-6", "archive_sha256": "C57724F87219BAFDE78F61B54FB7F303F456FED9826A3D0EE2D54D461AD58020" },
+        { "name": "STM32Tools", "version": "2.3.0", "archive_sha256": "055E7F6DA0BD7494223C1C56137C55E21BD3E4BC988F572D577456BCE05AC69B" },
+        { "name": "CMSIS", "version": "5.9.0", "archive_sha256": "693AABF1A793512316BFC9809203A5CFE304931E981BA708B51419939C3CEFCD" },
+        { "name": "STM32_SVD", "version": "1.18.0", "archive_sha256": "A4E5B0F8550959D744BCC9B22A31DCE87929E491631D4D7724728ECA69B4DFAC" }
+      ],
+      "purpose": "ClockworkPi-specified STM32duino board package for Generic F103R8Tx controller builds"
+    },
+    "stm32_xpowers": {
+      "version": "0.2.3-cuu-stm32f103r8t6",
+      "ref": "stm32f103r8t6",
+      "commit": "4744c7e6a5fc57e72996dbae0cd3b1a7e5299bb6",
+      "repository": "https://github.com/cuu/XPowersLib.git",
+      "install_directory": ".deps/XPowersLib-stm32f103r8t6",
+      "purpose": "ClockworkPi-specified AXP2101 PMU library fork for the STM32 controller firmware"
+    },
+    "freertos_kernel": {
+      "version": "11.3.2",
+      "ref": "V11.3.2",
+      "commit": "8a59a4b19bf72977819feddef87d41163ced7004",
+      "repository": "https://github.com/FreeRTOS/FreeRTOS-Kernel.git",
+      "install_directory": ".deps/FreeRTOS-Kernel-V11.3.2",
+      "required_submodule": "portable/ThirdParty/Community-Supported-Ports",
+      "required_submodule_commit": "bae4c7aa19009825ba48071a8fe25dcb8be84880",
+      "license": "MIT",
+      "purpose": "Resident task and socket-mode lwIP foundation selected for the SMB2/SMB3 import/export services"
+    },
+    "libsmb2": {
+      "version": "6.3",
+      "ref": "libsmb2-6.3",
+      "commit": "2bcb014b23a8c8cccf534eea8bda2fe5df453cfd",
+      "repository": "https://github.com/sahlberg/libsmb2.git",
+      "install_directory": ".deps/libsmb2-6.3",
+      "license": "LGPL-2.1-or-later",
+      "purpose": "Security-fixed SMB2/SMB3 client selected for OS-owned network file import/export"
+    },
+    "libssh2": {
+      "version": "1.11.2_DEV-2026-11-11",
+      "commit": "e75fa9a539d21e82d4920c126662e36984e97d61",
+      "repository": "https://github.com/libssh2/libssh2.git",
+      "archive_url": "https://codeload.github.com/libssh2/libssh2/zip/e75fa9a539d21e82d4920c126662e36984e97d61",
+      "archive_sha256": "01A1BD088EE9C9EE6461F0AA5CAEDABE270F381B9AC6867799EFF6943AF226DC",
+      "install_directory": ".deps/libssh2-e75fa9a539d21e82d4920c126662e36984e97d61",
+      "local_patch": {
+        "recipe": "cmake/Libssh2Keepalive.cmake",
+        "recipe_sha256": "687740503F4D8590A07054EDACAD8E39DAB76FD22D02A83E344E48C421DB8C27",
+        "upstream_file": "src/keepalive.c",
+        "upstream_sha256": "5480C6917F7AF272BBC4EFA23FB52F97A72AA4602A33398945BB6C4FC5E8DF2C",
+        "patched_sha256": "A0973F999A88C25B1DC6C56474EF212B66D534A1982129FCA961EBE7E13501C7",
+        "purpose": "Preserve nonblocking keepalive payload/retry and defer to another packet or rekey owner; generated build-tree copy, no cryptographic change"
+      },
+      "license": "BSD-3-Clause",
+      "purpose": "Maintained SSH protocol implementation selected for the app-owned terminal; the PicoOS lab uses its mbedTLS backend to prove the resident stream and entropy contracts"
+    }
+  },
+  "reference_dependencies": {
+    "clockworkpi_picocalc_hardware": {
+      "purpose": "Authoritative schematic, controller specification, pin mapping, protocol reference, and pinned stock source for the PicoOS STM32 derivative; required for controller provenance/build checks, not RP2350 builds",
+      "repository": "https://github.com/clockworkpi/PicoCalc.git",
+      "commit": "fdcfe2c87a56b6dbcd540e91de1161d483872af9",
+      "archive_url": "https://codeload.github.com/clockworkpi/PicoCalc/zip/fdcfe2c87a56b6dbcd540e91de1161d483872af9",
+      "archive_sha256": "5AE60EAE3C7EE36E2BA82556A920E14349B400F7A96B9295492F58AAB788DC57",
+      "install_directory": ".deps/PicoCalc-fdcfe2c87a56b6dbcd540e91de1161d483872af9"
+    }
+  },
+  "firmware_targets": [
+    {
+      "id": "pico2w",
+      "development_status": "active",
+      "product": "Raspberry Pi Pico 2 W",
+      "pico_board": "pico2_w",
+      "flash_bytes": 4194304,
+      "psram_bytes": 0
+    },
+    {
+      "id": "pico-plus2w",
+      "development_status": "deferred",
+      "product": "Pimoroni Pico Plus 2 W (PIM726)",
+      "pico_board": "pimoroni_pico_plus2_w_rp2350",
+      "flash_bytes": 16777216,
+      "psram_bytes": 8388608
+    }
+  ],
+  "firmware_platform": "rp2350-arm-s",
+  "application_profile": "Portable .capp v0 standard Pico 2 W baseline; Pico Plus 2 W development deferred",
+  "language_runtime": "Native C and C++; no Python or Arduino runtime"
+}

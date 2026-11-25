@@ -1,0 +1,14 @@
+id = "58759792-64ed-4b6b-9236-996b5f6a7c40"
+name = "Thermal Adjust"
+version = "0.4.0"
+author = "PicoOS Project"
+description = "Normalize dimensional measurements to 20 °C with UUT and instrument thermal corrections."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 20480
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

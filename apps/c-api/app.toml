@@ -1,0 +1,14 @@
+id = "91ad4c72-2fb6-4e08-a735-cc164b809d3f"
+name = "C ABI Check"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Pure C11 conformance check for the public PicoOS application ABI."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 512
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -1,0 +1,14 @@
+id = "6f4e12d8-7c1a-4b2f-98e0-3d5c7a91b246"
+name = "Settings Demo"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Example of recoverable, versioned app settings and schema migration."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 16384
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

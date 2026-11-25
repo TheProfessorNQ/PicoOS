@@ -1,0 +1,15 @@
+id = "7e7b4e2a-6e53-4a32-9d0c-4e06f2fa2143"
+name = "Calculator"
+version = "0.9.1"
+author = "PicoOS Project"
+description = "A scientific graphing calculator with six curves, trace, tables, solver, matrices, complex numbers, statistics, named lists, and shared values."
+
+[runtime]
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"
+

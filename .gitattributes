@@ -1,0 +1,6 @@
+* text=auto
+*.bin binary
+*.capp binary
+*.uf2 binary
+*.picon binary
+outputs/5e-reference-sources/** -text

@@ -1,0 +1,7 @@
+# Milliseconds since the app first advertises; explicit test bytes, not MODUS commands.
+0 CONNECT
+10 SUBSCRIBE
+20 WRITE 0102
+200 DRAIN
+210 READ
+220 DISCONNECT

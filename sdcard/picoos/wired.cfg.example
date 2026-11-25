@@ -1,0 +1,6 @@
+# Rename this file to wired.cfg only after the WIZ850io hardware profile is
+# physically validated and the firmware capability gate is enabled.
+mode=static
+ipv4=192.168.1.80
+subnet=255.255.255.0
+gateway=192.168.1.1

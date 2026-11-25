@@ -1,0 +1,15 @@
+id = "8e268f8c-b7d8-4f0d-99b3-2e915c4dc8e1"
+name = "Bad"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Unknown keys must fail."
+surprise = "nope"
+
+[runtime]
+abi_minimum = "0.4"
+stack_bytes = 4096
+heap_bytes = 1024
+
+[icon]
+source = "icon.picon"
+format = "indexed4-rgb565"
