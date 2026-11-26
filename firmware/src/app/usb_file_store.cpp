@@ -216,6 +216,12 @@ bool UsbFileStore::write(std::uint32_t offset,std::span<const std::uint8_t> data
     if(!ok) static_cast<void>(close_transfer());
     return ok;
 }
+bool UsbFileStore::install_download(const char* source,const char* target,uint32_t size,const capp::Sha256Digest& digest){
+    if(!usb_transfer::allowed_path(target,true) || !recover() || f_rename(source,stage)!=FR_OK)return false;
+    if(commit(target,size,digest))return true;
+    static_cast<void>(recover());
+    return false;
+}
 bool UsbFileStore::commit(const char* target,std::uint32_t size,const capp::Sha256Digest& expected) {
     if (close_fault_) return false;
     if (!close_transfer() || !usb_transfer::allowed_path(target,true)) return false;

@@ -269,6 +269,7 @@ struct SavedScan {
     std::span<AppSummary> apps;
     std::size_t count{};
     std::span<SavedAppName> names{};
+    std::span<CalcStoreItem> store{};
 };
 
 // Package metadata is needed only at a leaf, not in every recursive directory
@@ -284,6 +285,10 @@ void audit_package(const char* path, identity::Audit& audit,
     if (!discover_package(path, summary)) return;
     static_cast<void>(audit.observe(summary.application_id));
     if (saved != nullptr) {
+        for(auto& item:saved->store){
+            if(std::equal(summary.application_id.begin(),summary.application_id.end(),item.id))
+                std::copy(summary.version.begin(),summary.version.end(),item.installed);
+        }
         for (auto& name : saved->names) {
             if (name.application_id == summary.application_id) {
                 name.display_name = summary.display_name;
@@ -532,6 +537,16 @@ DirectorySummary Catalog::scan_saved(const char* root,
     std::size_t entry_count{};
     audit_directory(root, audit, entry_count, 0U, &saved, progress_);
     return {saved.count, 0U};
+}
+
+bool Catalog::store_inventory(std::span<CalcStoreItem> items) const {
+    if(!available_ || items.size()>identity::maximum_packages)return false;
+    for(auto& item:items)item.installed[0]=0;
+    identity::Audit audit{};
+    SavedScan saved{{},{},0,{},items};
+    std::size_t entries{};
+    audit_directory("0:/apps",audit,entries,0,&saved,progress_);
+    return audit.complete() && audit.duplicate_count()==0;
 }
 
 void Catalog::resolve_names(const char* root, const std::span<SavedAppName> names,

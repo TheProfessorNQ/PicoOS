@@ -1,7 +1,7 @@
 #ifndef PICOOS_SIM_HOST_FILES_HPP
 #define PICOOS_SIM_HOST_FILES_HPP
 
-#include <calc/api.h>
+#include <calc/store_files.h>
 
 #include <array>
 #include <cstddef>
@@ -20,6 +20,9 @@ public:
 
     [[nodiscard]] CalcResult begin(const std::filesystem::path& root);
     void end();
+    const CalcFilesApi* store_api(const std::filesystem::path& packages);
+    static CalcResult store_inventory(void*, CalcStoreItem*, std::size_t);
+    static CalcResult store_install(void*, const uint8_t*, const char*, uint32_t, const uint8_t*, uint32_t);
     [[nodiscard]] const CalcFilesApi* api() const { return &api_; }
     [[nodiscard]] const CalcSharedFilesApi* shared_api() const { return &shared_api_; }
     [[nodiscard]] const std::filesystem::path& public_shared_root() const {
@@ -65,6 +68,8 @@ private:
     std::string root_utf8_;
     bool active_{};
     CalcFilesApi api_{};
+    CalcStoreFiles store_{};
+    std::filesystem::path package_root_;
     CalcSharedFilesApi shared_api_{};
 };
 

@@ -1,6 +1,6 @@
 id = "f341a451-8fc8-4176-ae0a-f883f170cc1a"
 name = "System Updater"
-version = "0.1.0"
+version = "0.1.1"
 author = "PicoOS Project"
 description = "Check the PicoOS release channel and download signed system updates."
 

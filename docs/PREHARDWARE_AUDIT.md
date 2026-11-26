@@ -1,5 +1,7 @@
 # OS implementation audit — current inventory
 
+2026-11-26 — Standard Pico 2 W App Store preview 3. The signed 32-app catalog, anonymous HTTPS installation, renamed-app upgrade, resident storage transaction, and coordinated OTA recovery passed on the host. Physical installation, interruption and launch on this candidate still require one grouped acceptance session. See [App Store](APP_STORE.md).
+
 2026-11-26 — Standard Pico 2 W signed network update preview 2 was published to the public PicoOS-Releases repository. Source and the Windows CNG signing identity stay private. The resident and recovery cross-builds, all 31 coordinated app packages, sparse UF2 checks, and an anonymous download through the updater TLS client passed. The production installer running against FAT32 on a RAM disk rejected altered firmware and apps, resumed after a torn sector, restored a renamed app from its backup and committed the receipt only after verifying installation. First-install BOOTSEL, physical interruption and the boot into the new release remain pending. Stable has no published release.
 
 2026-11-26 — Canon CHMP discovery, visible unsupported profiles, and bounded

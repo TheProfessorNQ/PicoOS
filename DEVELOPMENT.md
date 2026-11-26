@@ -1,5 +1,7 @@
 # Developer Setup
 
+For developer enrollment and independent app releases, see the [App Store publishing guide](docs/APP_STORE.md).
+
 2026-11-24 `scripts/test-smb-session.ps1` extracts and compiles the production
 SMB connect/test methods against deterministic radio/protocol boundaries and
 the real share validator. Covers wake-before-socket, anonymous/named login,

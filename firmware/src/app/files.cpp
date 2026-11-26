@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
 #include <limits>
 #include <string_view>
 
@@ -109,7 +110,7 @@ private:
 
 Files::Files() {
     mutex_init(&mutex_);
-    api_ = {static_cast<std::uint32_t>(sizeof(CalcFilesApi)), this, open, close, read,
+    api_.files = {static_cast<std::uint32_t>(sizeof(CalcFilesApi)), this, open, close, read,
             write, seek, flush, stat, remove, rename, make_directory, replace};
     shared_api_ = {static_cast<std::uint32_t>(sizeof(CalcSharedFilesApi)), this,
                    shared_read, shared_replace};
@@ -156,6 +157,8 @@ CalcResult Files::begin(const std::uint8_t* application_id) {
     if (shared_result != FR_OK && shared_result != FR_EXIST) {
         return result(shared_result);
     }
+    api_.files.struct_size = store_backend_ && std::string_view(root_.data())=="0:/data/04723d1537514875a1a23a360641b425"
+        ? sizeof(CalcStoreFiles) : sizeof(CalcFilesApi);
     active_ = true;
     return CALC_OK;
 }

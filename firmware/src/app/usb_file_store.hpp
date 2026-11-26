@@ -18,6 +18,7 @@ public:
     bool remove_file(const char*) override;
     bool begin_upload() override;
     bool write(std::uint32_t, std::span<const std::uint8_t>) override;
+    bool install_download(const char* source,const char* target,uint32_t size,const capp::Sha256Digest&);
     bool commit(const char*, std::uint32_t, const capp::Sha256Digest&) override;
     bool abort() override;
     [[nodiscard]] bool catalog_refresh_needed() const { return catalog_dirty_; }

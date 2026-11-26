@@ -793,6 +793,7 @@ int picoos_shell_main() {
                 device_printing_activation_enabled ? "enabled" : "locked",
                 static_cast<int>(print_service_result));
     static calc::app::Files application_files;
+    application_files.set_store_backend(usb_file_store);
     static calc::app::NetworkWorker network_worker;
     static calc::app::DevicePrint device_print(print_service, network_worker);
     static calc::app::SdExchangeProvider shared_exchange_provider;

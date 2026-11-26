@@ -146,7 +146,7 @@ function(picoos_add_conformance_app key source icon)
         SUFFIX ".elf"
         LINK_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/picoos-app-v0.ld"
     )
-    if(key STREQUAL "system-updater")
+    if(key STREQUAL "system-updater" OR key STREQUAL "app-store")
         include(../../cmake/UpdaterTls.cmake)
         picoos_link_updater(${target})
         target_sources(${target} PRIVATE ../ssh-terminal/src/device_runtime.c)

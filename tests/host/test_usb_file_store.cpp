@@ -1,4 +1,8 @@
 #include "app/usb_file_store.hpp"
+#include "app/store_install.hpp"
+#include "capp_reader.hpp"
+#include <filesystem>
+#include <fstream>
 #include "app/package_file.hpp"
 #include "app/package_resources.hpp"
 #include <calc/api.h>
@@ -78,9 +82,23 @@ FRESULT f_rename(const char* from,const char* to) {
     disk[to]=disk[from]; disk.erase(from); changed(); return FR_OK;
 }
 FRESULT f_opendir(DIR* d,const char* path) { d->path=path; d->offset=0; return dirs.contains(path)?FR_OK:FR_NO_PATH; }
-FRESULT f_readdir(DIR*,FILINFO* info) { *info={}; return FR_OK; }
+FRESULT f_readdir(DIR* dir,FILINFO* info) {
+    *info={};std::vector<std::pair<std::string,bool>> entries;
+    auto add=[&](const std::string& path,bool folder){
+        if(std::filesystem::path(path).parent_path().generic_string()==dir->path)
+            entries.emplace_back(std::filesystem::path(path).filename().string(),folder);
+    };
+    for(const auto& [path,unused]:disk)add(path,false);
+    for(const auto& path:dirs)add(path,true);
+    if(dir->offset<entries.size()){
+        const auto& [name,folder]=entries[dir->offset++];
+        std::snprintf(info->fname,sizeof(info->fname),"%s",name.c_str());
+        info->fattrib=folder?AM_DIR:0;
+    }
+    return FR_OK;
+}
 FRESULT f_closedir(DIR*) { return fail_directory_close ? FR_DISK_ERR : FR_OK; }
-int main() {
+int main(int argc,char** argv) {
     const auto hash=calc::capp::sha256(replacement);
     reset(); disk[target]=original;
     calc::app::UsbFileStore store; staged(store);
@@ -233,6 +251,33 @@ int main() {
         require(file.open(stage,CALC_ABI_VERSION).status==calc::app::PackageOpenStatus::ready && resources.begin()==CALC_OK,"resource rebind after successful cleanup");
         require(api->size(api->context,handle,&length)!=CALC_OK,"old resource handle stays invalid after rebind");
         require(resources.end(),"resource final cleanup");
+    }
+    if(argc==3){
+        auto read=[](const char* path){std::ifstream f(path,std::ios::binary);return Bytes(std::istreambuf_iterator<char>(f),{});};
+        auto old=read(argv[1]), newer=read(argv[2]);
+        const auto before=calc::capp::parse_package(old),after=calc::capp::parse_package(newer);
+        require(before.valid && after.valid,"input packages");
+        reset();const char* source="0:/data/04723d1537514875a1a23a360641b425/store.tmp";
+        calc::app::UsbFileStore publisher;
+        CalcStoreItem item{};std::copy_n(after.header.application_id,16,item.id);
+        auto install=[&](const Bytes& data,const std::string& version){
+            disk[source]=data;return calc::app::app_store::install(publisher,item.id,version.c_str(),static_cast<uint32_t>(data.size()),calc::capp::sha256(data).data(),1);
+        };
+        auto inventory=[&]{require(calc::app::app_store::inventory(&item,1)==CALC_OK,"installed app scan");return std::string(item.installed);};
+        require(inventory().empty(),"new listing");
+        require(install(old,before.metadata.version)==CALC_OK && inventory()==before.metadata.version,"new diagnostic installation");
+        char hex[33]{};calc::usb_transfer::hex(item.id,hex);
+        const std::string initial=std::string("0:/apps/Diagnostics/")+hex+".capp";
+        dirs.insert("0:/apps/Mine");
+        const char* moved="0:/apps/Mine/Changed name.capp";
+        require(f_rename(initial.c_str(),moved)==FR_OK,"test relocation");
+        auto damaged=newer;damaged.back()^=1;
+        require(install(damaged,after.metadata.version)!=CALC_OK && disk[moved]==old,"corrupt package preserves installed app");
+        require(install(newer,after.metadata.version)==CALC_OK && disk[moved]==newer && !disk.contains(initial),"update in place");
+        require(inventory()==after.metadata.version && install(old,before.metadata.version)==CALC_ERROR_ALREADY_EXISTS,"no downgrade");
+        disk[initial]=old;
+        require(calc::app::app_store::inventory(&item,1)!=CALC_OK,"duplicate identity refused");
+        std::cout<<"Resident install, moved update, integrity, downgrade and duplicate checks passed.\n";
     }
     std::cout<<"USB file store interruption points checked: "<<all_mutations<<'\n';
 }

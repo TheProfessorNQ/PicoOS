@@ -1,5 +1,7 @@
 # PicoOS Native Application Development
 
+Publish compiled apps and versioned updates with the [App Store contributor guide](APP_STORE.md).
+
 ### Preparing an interface while an app loads
 
 For an app whose main purpose requires a network, set `startup_network = "routed"`

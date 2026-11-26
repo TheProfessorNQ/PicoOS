@@ -8,7 +8,7 @@ the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
 
-- [Signed standard-board update preview 2](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-2) is public. Next is one grouped test on the Calc using the local sequence-1 bootstrap, Preview download, interrupted installation and restart into release 2. See [network update and recovery](docs/RECOVERY_AND_UPDATE.md).
+- [Standard Pico 2 W Preview 3](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-3) includes the [App Store](docs/APP_STORE.md). The catalog contains 32 compiled apps. Next is a single physical acceptance batch for the OTA bootstrap, interrupted recovery, fresh app install and renamed-app update. Stable promotion remains pending.
 
 - Settings printer discovery borrows idle app RAM after the reported P1
   restart. The standard Pico 2 W candidate also recognizes Canon CHMP, lists
@@ -3896,6 +3896,7 @@ is similar to a TI-84 shell:
 | D-031 | Optional Wi-Fi/SNTP time uses strict `0:/picoos/wifi.cfg`, never blocks launcher startup, and remains disabled when the file is absent. Credentials are explicitly plain text on removable media. | Provisional pending physical radio validation |
 | D-032 | Before launch, PicoOS audits application IDs across the bounded `/apps` tree. Duplicate IDs are blocked, and an incomplete audit fails closed so two packages cannot silently share persistent data. | Accepted |
 | D-033 | The keyboard backlight dims to off after a configurable 15–600 second idle interval. Dimming affects illumination only: the first key restores the light and performs its normal action; repeats/releases are delivered normally. Deep sleep remains gated on physical current and wake testing. | User changed wake policy 2026-11-16; first-key typing physically confirmed after suppression removal. |
+| STORE-1 | Enrolled developers sign their individual app releases. Both Calcs use one public binary catalog. The resident updates the SD package by UUID with a journaled replacement. | Implemented; host verified, physical preview pending. |
 | D-034 | SD bundle compatibility metadata is strict and informational. PicoOS may report a newer compatible firmware, but resident updates remain manual BOOTSEL/UF2 operations until hardware recovery is proven. | Accepted |
 | D-035 | `.capp` v0 is integrity-only and local-trust: SHA-256 is not publisher authentication. Authenticated packages require a new format/trust-store design before any public or unattended app feed. | Accepted for 0.x; revisit before public distribution |
 | D-036 | Simulator app data is isolated by module by default; repeatable tests use an explicit safe data root and an explicit reset that refuses roots/current-directory deletion. | Accepted |
@@ -4210,6 +4211,8 @@ user's prior authorization, within unchanged 1,152 KiB hard journal boundary.
 - [ ] First tagged release.
 
 ## Near-term work queue
+
+- App Store / OTA preview 3: install from the sequence-1 acceptance bootstrap, interrupt/resume the firmware update once, then install and update an individual app and open it on the standard Calc.
 
 Current priority override (2026-11-21): coordinated candidate preparation and
 then docs/MONDAY_INSTALLATION.md grouped acceptance. Older milestone queues below
@@ -13756,3 +13759,7 @@ flash bytes and 49,724 bytes of libc headroom. Device installation and the
 combined physical scan/print check are pending.
 
 2026-11-26 — Standard Pico 2 W signed network update preview 2 was published to the public PicoOS-Releases repository. Source and the Windows CNG signing identity stay private. The resident and recovery cross-builds, all 31 coordinated app packages, sparse UF2 checks, and an anonymous download through the updater TLS client and simulator file API passed. The staged 7,760,462 bytes matched the published candidate. A local hardware-test bootstrap at build/ota-hardware-seed/first-install-pico2w.uf2 pairs sequence 1 with the protected recovery code shipped in preview 2. The production installer running against FAT32 on a RAM disk rejected altered firmware and apps, resumed after a torn sector, restored a renamed app from its backup and committed the receipt only after verifying installation. First-install BOOTSEL, physical interruption and the boot into the new release remain pending. Stable has no published release.
+
+### 2026-11-26 — Independent App Store installs and updates
+
+Added the launcher App Store and shared HTTPS client, optional identity-scoped files service, publisher enrollment and binary catalog publication. Existing packages are updated by UUID at their current paths. Diagnostics and ordinary apps use separate default folders for new installations. Preview 3 includes 32 packages. Publisher certificates and descriptors were checked with the device verifier. The live catalog supported a host install and upgrade of a moved copy of System Updater. The resident storage regression covered corruption, downgrade and duplicate-ID refusal. A separate publisher checkout proved a new release, a version bump, idempotent republishing and rejection of an older version. Signed OTA recovery and interruption checks passed on host FAT32. The actual HTTPS updater downloaded the published 8,107,981-byte Preview 3 byte-for-byte. Pending physical acceptance and stable release are tracked above.

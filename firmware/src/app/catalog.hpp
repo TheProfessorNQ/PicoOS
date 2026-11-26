@@ -2,6 +2,7 @@
 #define CALC_FIRMWARE_APP_CATALOG_HPP
 
 #include <calc/capp_format.h>
+#include <calc/store_files.h>
 #include <calc/identity_audit.hpp>
 #include <calc/launcher_model.hpp>
 
@@ -81,6 +82,7 @@ public:
     [[nodiscard]] DirectorySummary scan_saved(
         const char* root, std::span<const identity::ApplicationId> ids,
         std::span<AppSummary> apps, identity::Audit& audit) const;
+    bool store_inventory(std::span<CalcStoreItem> items) const;
     void resolve_names(const char* root, std::span<SavedAppName> names,
                        identity::Audit& audit) const;
 private:

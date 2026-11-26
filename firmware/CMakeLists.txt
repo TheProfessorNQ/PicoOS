@@ -345,6 +345,8 @@ set(PICOOS_FIRMWARE_SOURCES
     src/app/device_exchange.cpp
     src/app/device_print.cpp
     src/app/files.cpp
+    src/app/store_files.cpp
+    src/app/store_install.cpp
     src/app/flash_store.cpp
     src/app/faults.cpp
     src/app/fault_trampoline.S

@@ -1,0 +1,15 @@
+id = "04723d15-3751-4875-a1a2-3a360641b425"
+name = "App Store"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Browse, install and update PicoOS applications."
+
+[runtime]
+startup_network = "routed"
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

@@ -643,11 +643,11 @@ target_link_libraries(calc_remote_ui_tests PRIVATE calc_input_policy)
 calc_set_project_warnings(calc_remote_ui_tests)
 add_test(NAME calc_remote_ui_tests COMMAND calc_remote_ui_tests)
 
-add_executable(calc_usb_file_store_tests test_usb_file_store.cpp
+add_executable(calc_usb_file_store_tests test_usb_file_store.cpp ../../firmware/src/app/store_install.cpp ../../firmware/src/app/catalog.cpp
     ../../firmware/src/app/usb_file_store.cpp ../../firmware/src/app/usb_transfer.cpp
     ../../firmware/src/app/package_file.cpp ../../firmware/src/app/package_resources.cpp)
 target_include_directories(calc_usb_file_store_tests PRIVATE usb_file_stubs ../../firmware/src)
-target_link_libraries(calc_usb_file_store_tests PRIVATE calc::capp_format calc::application_memory calc::atomic_file calc::resource_service)
+target_link_libraries(calc_usb_file_store_tests PRIVATE calc::identity_audit calc::capp_discovery calc::settings calc::capp_format calc::application_memory calc::atomic_file calc::resource_service)
 calc_set_project_warnings(calc_usb_file_store_tests)
 add_test(NAME calc_usb_file_store_tests COMMAND calc_usb_file_store_tests)
 

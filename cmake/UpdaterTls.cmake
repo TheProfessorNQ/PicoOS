@@ -1,4 +1,8 @@
 function(picoos_link_updater target)
+    if(TARGET update_tls)
+        target_link_libraries(${target} PRIVATE update_tls)
+        return()
+    endif()
     get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
     file(READ "${root}/dependencies.lock.json" lock)
     string(JSON sdk GET "${lock}" local_dependencies pico_sdk install_directory)

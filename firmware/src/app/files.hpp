@@ -1,6 +1,7 @@
 #ifndef CALC_FIRMWARE_APP_FILES_HPP
 #define CALC_FIRMWARE_APP_FILES_HPP
 
+#include <calc/store_files.h>
 #include <calc/api.h>
 #include <calc/network_transfer.hpp>
 
@@ -14,15 +15,17 @@
 
 namespace calc::app {
 
+class UsbFileStore;
 class Files final {
 public:
     Files();
+    void set_store_backend(UsbFileStore& backend);
 
     [[nodiscard]] CalcResult begin(const std::uint8_t* application_id);
     // Revoke app access and close every handle. Failed closes stay owned for a
     // later retry; never report quiescence or reuse their slots on failure.
     [[nodiscard]] CalcResult end();
-    [[nodiscard]] const CalcFilesApi* api() const { return &api_; }
+    [[nodiscard]] const CalcFilesApi* api() const { return &api_.files; }
     [[nodiscard]] const CalcSharedFilesApi* shared_api() const { return &shared_api_; }
     [[nodiscard]] network_transfer::Endpoint exchange_endpoint();
 
@@ -96,7 +99,10 @@ private:
     std::size_t root_length_{};
     bool active_{};
     mutex_t mutex_{};
-    CalcFilesApi api_{};
+    static CalcResult store_inventory(void*,CalcStoreItem*,std::size_t);
+    static CalcResult store_install(void*,const uint8_t*,const char*,uint32_t,const uint8_t*,uint32_t);
+    UsbFileStore* store_backend_{};
+    CalcStoreFiles api_{};
     CalcSharedFilesApi shared_api_{};
 };
 

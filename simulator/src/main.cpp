@@ -531,6 +531,8 @@ public:
             FreeLibrary(module);
             return data_result;
         }
+        api_.files = application_data_key(application_id) == "04723d1537514875a1a23a360641b425" && !store_packages_.empty()
+            ? files_.store_api(store_packages_) : files_.api();
         const CalcResult resource_result = configure_resources(package_path);
         if (resource_result != CALC_OK) {
             std::wcerr << L"Could not initialize packaged resources for " << module_path << L".\n";
@@ -562,6 +564,7 @@ public:
                             const std::wstring_view launch_app) {
         std::error_code path_error;
         const auto root = std::filesystem::weakly_canonical(app_root, path_error);
+        store_packages_ = root;
         if (path_error) {
             std::wcerr << L"Could not resolve app directory " << app_root << L".\n";
             return CALC_ERROR_INVALID_ARGUMENT;
@@ -2762,6 +2765,7 @@ private:
     CalcInputEvent pending_input_event_{};
     bool pending_input_event_valid_{};
     picoos::sim::HostFiles files_;
+    std::filesystem::path store_packages_;
     calc::document::Service document_{files_.api()};
     picoos::sim::HostPrinterStore printer_store_;
     calc::print::Manager printer_manager_;

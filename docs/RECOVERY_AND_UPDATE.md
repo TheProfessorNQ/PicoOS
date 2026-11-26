@@ -1,5 +1,7 @@
 # PicoOS Recovery and Update Guide
 
+Individual apps can also be installed or updated from [App Store](APP_STORE.md), available in Preview 3.
+
 ## Signed updates for the standard Pico 2 W
 
 The public [PicoOS-Releases repository](https://github.com/TheProfessorNQ/PicoOS-Releases/releases) distributes compiled releases. The source repository stays private. The Calc needs a working network route, a set clock for HTTPS and a writable FAT32 card. Use mainboard power for installation.

@@ -9,6 +9,7 @@ add_executable(picoos-sim
     src/host_export.cpp
     src/host_import.cpp
     src/host_files.cpp
+    src/host_app_store.cpp
     src/host_print_backend.cpp
     src/host_printer_discovery.cpp
     src/host_printer_store.cpp

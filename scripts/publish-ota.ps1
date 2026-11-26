@@ -6,6 +6,8 @@ $ErrorActionPreference='Stop'
 $python=Join-Path (Split-Path $PSScriptRoot -Parent) '.deps/python-build/python.exe'
 & $python (Join-Path $PSScriptRoot 'ota-package.py') verify $PackageDirectory $UpdaterApp
 if($LASTEXITCODE){throw 'Public release artifacts do not match'}
+& $python (Join-Path $PSScriptRoot 'store-catalog.py') check-bundle (Join-Path $PackageDirectory 'sd-apps.zip')
+if($LASTEXITCODE){throw 'The proposed OS bundle conflicts with the App Store or its catalog is unavailable'}
 $slug='TheProfessorNQ/PicoOS-Releases'
 $url="https://api.github.com/repos/$slug"
 $credential=("protocol=https`nhost=github.com`npath=TheProfessorNQ/PicoOS.git`n`n" | git credential fill) -join "`n" | ConvertFrom-StringData

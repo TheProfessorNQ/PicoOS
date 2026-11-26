@@ -1,5 +1,7 @@
 # PicoOS Application ABI — Version 0.28
 
+The App Store uses the optional `CalcStoreFiles` extension. The resident exposes the larger files table only to its enrolled store application UUID. Ordinary apps continue to receive `CalcFilesApi`. The extension inventories app UUIDs and commits an already downloaded package from the store’s private directory. See [App Store](APP_STORE.md).
+
 2026-11-24 ABI0.28 appends `pointer(context, handle, buttons, x, y, wheel)`
 to `CalcKeyboardOutputApi`. It shares the explicitly opened keyboard-output
 session, ordered bounded queue, backpressure, remote-wake and cleanup rules.
