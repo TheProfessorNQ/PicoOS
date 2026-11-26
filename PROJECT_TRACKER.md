@@ -1,12 +1,39 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-11-25
+Last updated: 2026-11-26
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- [Signed standard-board update preview 2](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-2) is public. Next is one grouped test on the Calc using the local sequence-1 bootstrap, Preview download, interrupted installation and restart into release 2. See [network update and recovery](docs/RECOVERY_AND_UPDATE.md).
+
+- Settings printer discovery borrows idle app RAM after the reported P1
+  restart. The standard Pico 2 W candidate also recognizes Canon CHMP, lists
+  unsupported printers, and sends PWG Raster over IPP through the existing
+  Print API. Next is one scan and one sample page on the reporting TR7020a.
+
+- Network Scanner implements wired and Wi-Fi inventories, BOOTP clients shown by MAC before address assignment, service inspection, and both port-search workflows. The current acceptance batch is a single session switching interfaces, finding a known open port, and observing an unconfigured controller. Hardware acceptance is pending.
+
+- Shared text controls and Calculator use Shift+Left/Right for selection and Ctrl+Left/Right for line endpoints. The next device check combines Notepad selection across lines with Calculator expression replacement. Cross-app clipboard storage is separate pending work.
+
+- App manifests can request routed TCP, Ethernet, Wi-Fi and independent Bluetooth preparation during launch. The standard everyday firmware and five opted-in packages are built and verified. Next is installation and a cold-radio check of a terminal and BLE Data Check.
+
+- Alt+B displays a resident battery popup over launcher or app using the qualified gauge. The everyday Pico 2 W UF2 and controller 53540113 PCU built. Next is one connected-device check of the red X, screen restoration and the LCD brightness shortcuts.
+
+- PicoOS consumes Alt+comma/period globally and applies the corresponding LCD Settings level. Next is installation and a single grouped hardware check in the launcher and a text field.
+
+- D&D Companion 0.3.8 is built and package-validated. F1 through F6 each fill the expression and immediately roll one die. Six or more dice still share one representative animation. Next is transfer and the pending on-device timing check.
+
+- D&D Companion 0.3.6 is the current packaged candidate. Bit sampling and large-roll checks passed on host. Next is transfer and the timed physical roll comparison.
+
+- D&D Companion 0.3.5 supersedes the 0.3.4 candidate. Hidden dice skip color selection. Next is a USB-timed 5D20/20D20 device check; the original watchdog cause is unresolved.
+
+- 2026-11-25 D&D Companion 0.3.4 is packaged for the standard board. The user reported a 20D20 watchdog reset in 0.3.3. The app now batches entropy, checkpoints each refill and rasterizes each resting die once. Host entry-point checks passed for 5D20, 20D20, 64D20 and 64D1000. Next is installation and one timed hardware recheck. No firmware update is required.
+
+- 2026-11-25 battery reporting candidate: standard everyday PicoOS and stock-derived controller 53540113 built together. Register 0x13 distinguishes missing, settling, unavailable and qualified percentages. Next hardware check is a single USB-C-powered battery removal/reinsertion followed by a settled reading. The candidate has not been installed.
 
 - **Standard Pico 2 W, 2026-11-25.** The everyday image 810569D4 was flashed and verified on the project Calc. Resource format 0.5 keeps one validated SD handle and verifies 1 KiB resource chunks on demand. D&D Companion 0.3.3, Controls Demo and Resource Check require the matching format. Installation still checks all payloads. The physical Calc launched D&D Companion from SRAM with both resources bound. Use the device-reported 1,917 ms from loader entry through service setup as the loader benchmark. The separate hand-timed Enter-to-menu observations were approximately 2.5 seconds after the update and 15.9 seconds before.
 
@@ -13637,3 +13664,95 @@ All 29 standard-board packages rebuilt and passed strict validation. Ten focused
 All 211 host tests passed on the final build. The Calc independently returned matching SHA-256 values for all three SD packages. On Windows, the shipped Companion catalog returned 4,298 titles and successfully decoded all 39 pages across the 2014/2024 Bard entries and the 2024 Heavy Crossbow entry.
 
 The physical Calc launched D&D Companion from SRAM with both resources bound. Use the device-reported 1,917 ms from loader entry through service setup as the loader benchmark. The separate hand-timed Enter-to-menu observations were approximately 2.5 seconds after the update and 15.9 seconds before.
+
+### 2026-11-25 — Battery reporting after USB-powered reinsertion
+
+The AXP2101 library example checks pack presence and describes gauge learning over a charge/discharge cycle. A community PicoCalc southbridge also checks PMU read success. We retain the chip's estimate and qualify it for display on the controller. ADC data is used internally only to cross-check an empty reading. Diagnostics requires a valid register reply and redraws on state changes. Stock charge and shutdown protection still passes the source comparison. The standard Pico 2 W everyday image built at 1,319,100 resident bytes. The 50,072-byte controller application was packed as build 53540113. Stock-controller, keyboard HAL and RTC-admission host tests passed. Installation and a USB-powered reinsertion check remain pending.
+
+### 2026-11-25 — D&D Companion large-roll watchdog
+
+FAULT 6 APP P0 PC 00000000 STATUS 00000000 APP ID 839AE9B6 identifies the foreground watchdog and Companion. Source inspection found up to 39 separate hardware waits on an ordinary 20D20 roll before the main loop resumed, plus individual pixel writes for the edges of resting dice. Version 0.3.4 requests one hardware block per refill, samples faces and colors without modulo bias, honors F10 between blocks and reuses a single 3,200-byte tile for settled geometry. The deterministic test stream uses one block for 5D20 and two for 20D20. The real app entry path also passes 64D20, 64D1000, full history and interrupted-roll tests. Before/after 20D20 result, details and two toss poses match pixel-for-pixel. Standard SRAM/XIP package, integrity and stack checks passed. No Pico USB data port present; installation, hardware timing and confirmation of the field fix remain open.
+
+### 2026-11-25 — Visible dice colors and watchdog evidence
+
+Companion 0.3.5 limits color selection to dice with graphical output. An animated 20D20 needs twenty faces and five random colors. Its text-only path needs zero colors. Tests cover 5D20, 20D20 and 64D20, hidden dice, history and USB log timing fields. The standard native package and stack/strict integrity checks pass. The original reset is confirmed as a watchdog, but no measured duration identifies the cause. The 0.3.5 USB log separates time in hardware RNG fills, history processing and SD save, elapsed toss time, and settled drawing/presentation. No device attached for measurements.
+
+### 2026-11-25 — D&D Companion bit sampling
+
+Version 0.3.6 consumes packed hardware bits for all die sizes and visible colors. The roller preserves unused bits through rerolls within one session and recycles out-of-range values without modulo bias. All 65,536 sixteen-bit inputs were checked for each of eight representative choice counts. The UI regression confirms 96 separate D4 rolls need exactly one 192-bit block, with a second refill on roll 97. The animated 20D20 fixture used one refill and 64D20 used two. Standard host app tests, hybrid package validation and stack check passed. The Calc was disconnected; field timing and the original watchdog diagnosis remain open.
+
+### 2026-11-25 — Representative animation for large dice pools
+
+D&D Companion 0.3.7 animates individual dice through five. For six or more it counts physical dice across terms, selects the most numerous side count, and draws one centered 64-pixel die in the preferred color. Tied leaders give D20 priority when present, otherwise a single uniform selection applies throughout the toss. The app still saves every face and draws its original result view. Host tests passed for all agreed examples, repeated terms, percentile dice, a custom D7 and the exact enlarged D8 pixels across all six poses. The standard hybrid SRAM/XIP app built, passed its stack gate and passed strict package validation. The Calc's USB data port was absent. Next is transfer and hardware timing.
+
+### 2026-11-25 — One-press die shortcuts
+
+The six die keys and their matching buttons now roll once and leave the expression focused for editing or rerolling. Host UI tests passed for all six mappings, activation from Help, a focused die button, Enter reroll and editing after a shortcut. The standard Pico 2 W package passed validation and its stack check. The Pico USB port was absent, so installation remains pending.
+
+### 2026-11-26 — Restore LCD brightness shortcuts
+
+The extended keyboard stream exposed Alt+punctuation to launcher search and apps. The shared keyboard poll now consumes press, repeat and release, applies one absolute brightness step on release, and updates the normal LCD preference after the controller acknowledges it. The Settings list can refresh its value in place. Host input policy, keyboard HAL, controller admission and settings tests passed. The everyday standard-board Release firmware built and passed its post-build checks. The Pico USB port was absent. Installation and physical confirmation are pending.
+
+### 2026-11-26 — Alt+B battery popup and app display restoration
+
+The foreground pauses at input dispatch, saves a 136×36 RGB666 rectangle on demand and restores it when the popup closes. Held or sticky Alt+B is consumed. Escape dismisses the popup, ordinary typing dismisses and reaches the app, and timeout is two seconds. Valid results show fill level and percentage with a charging label when appropriate. Confirmed absence shows a red X, with separate estimating and unavailable states. The controller skips its blocking legacy indicator blink when PicoOS owns the input stream. Four focused host tests passed, including input sequencing and pixel restoration; both standard-board builds and controller packaging passed. No Pico USB connection was present. Hardware acceptance and installation remain pending.
+
+### 2026-11-26 — App-declared connectivity at launch
+
+Decision: a package can declare startup interface demand independently of opening its first network or Bluetooth service. The normal loader begins during package preparation, rechecks the validated declaration, and releases ownership on return or failure. Enabled radios and route preferences remain resident policy. TCP Terminal and SSH Terminal use the saved route. BOOTP Assign and Memory + Ethernet request wired preparation. BLE Data Check requests Bluetooth power. Optional SD/SMB and USB/Bluetooth apps remain demand-driven.
+
+Six focused host targets passed for manifest parsing, discovery, streaming validation, routing, app lifetime and Bluetooth power/standby. The standard Pico 2 W everyday firmware passed build checks. Five updated packages passed stack checks and strict validation; independent binary reads confirmed their requests and zero requests on four optional-use apps. Install the firmware before these five packages, since older readers reject the newly defined flags. No device was connected for transfer or physical startup timing.
+
+### 2026-11-26 — Text selection and line navigation
+
+Decision: shared fields, multiline documents, editable grid cells and the Calculator expression editor use Shift+Left/Right to extend a range by one Unicode character. Ctrl+Left/Right jump to the current logical line endpoints. The printed Home/End keys retain that behavior. Ctrl+Space offers a mark and Ctrl+A selects the field. Typing replaces a range atomically within the field capacity. Escape can dismiss a selection. Terminal sessions continue to handle remote input separately.
+
+The host checks cover selection reversal, UTF-8 replacement in a full field, removal of a selected newline, formula evaluation after replacing selected text, and incremental rendering against full reference renders. The next physical acceptance is a single grouped editing check after installation. Shared clipboard contents across app launches are pending.
+
+Verification: 11 focused release host suites passed, as did the additional DataGrid draft/selection regression in the debug build. The standard Pico 2 W everyday firmware passed the build checks, and all 29 app packages passed validation. The Calc was unavailable for installation.
+
+### 2026-11-26 — Network Scanner
+
+Decision: discovery operates on one user-selected local interface per session. Switching between W5500 Ethernet and Wi-Fi clears the previous inventory. Interface-bound TCP connects cannot fall back to another network. BOOTP observation is passive, and the device identity model accepts MAC-only peers before they have an IPv4 address.
+
+The app opens to devices. Enter shows service evidence and checks common TCP ports. F2 checks one port across the selected subnet or an inclusive port range on the selected device. Escape cancels outstanding work. Wi-Fi requests a radio lease while selected and allocates its BOOTP queue and ARP cache on demand. Exit and standby reclaim network state.
+
+Eight release host suites passed, including scanner interaction on two simulated subnets, scoped routing, no-IP BOOTP, negative port results, W5500 ARP ring wrap and socket cleanup. The standard-board hybrid app passed package and stack validation. Physical acceptance remains one grouped session: select each interface, check one known service and observe a booting DL-EN1 on its broadcast domain.
+
+The standard Pico 2 W everyday firmware passed its build gates with 1,327,136 resident flash bytes and 49,204 bytes of resident libc headroom. The firmware and app are local build artifacts awaiting installation.
+
+### 2026-11-26 — Settings printer scan, phase P1
+
+The user reported `FAULT 1 OS P1 PC 1006D5BC`. In the last device-verified
+UF2 (SHA-256 prefix `810569D4`), that PC is a breakpoint in the runtime exit
+loop. P1 covers discovery scratch setup. The prior scan requested about 40 KiB
+from libc in one allocation, and this SDK build can panic on allocation failure.
+The record identifies the phase and instruction but does not include the call stack.
+
+Decision: the launcher borrows the reserved app arena exclusively during printer
+discovery. A running or suspended app and unfinished app cleanup retain ownership.
+Scan cleanup detaches callbacks and scrubs the workspace on return. The firmware
+change leaves existing apps and saved printer profiles usable.
+
+Seven Release host suites passed (memory, app session, fault record, printer
+manager, mDNS, IPP and printer SNMP). The standard Pico 2 W everyday image built.
+Installation and one physical scan on the affected network remain pending.
+
+### 2026-11-26 — Canon discovery and raster printing
+
+The TR7020a advertised as Canon TR7000 series via CHMP. The user's successful
+IPP query listed octet-stream, JPEG, URF and PWG Raster. Settings now uses
+CHMP for discovery, keeps printers with no usable format visible, and saves
+the IPP queue that returned capabilities. Decision: use IPP Print-Job for
+PWG Raster, and retain raw TCP for the four existing output languages. Apps
+continue to use the same semantic page and job calls. The renderer stages
+compressed strips on SD. The print service reports printer rejection and
+does not replay jobs.
+
+Ten focused Release host tests passed, including the reported Canon formats,
+independent page decoding and loopback submission with acceptance and rejection.
+The standard Pico 2 W everyday build passed its gates with 1,339,552 resident
+flash bytes and 49,724 bytes of libc headroom. Device installation and the
+combined physical scan/print check are pending.
+
+2026-11-26 — Standard Pico 2 W signed network update preview 2 was published to the public PicoOS-Releases repository. Source and the Windows CNG signing identity stay private. The resident and recovery cross-builds, all 31 coordinated app packages, sparse UF2 checks, and an anonymous download through the updater TLS client and simulator file API passed. The staged 7,760,462 bytes matched the published candidate. A local hardware-test bootstrap at build/ota-hardware-seed/first-install-pico2w.uf2 pairs sequence 1 with the protected recovery code shipped in preview 2. The production installer running against FAT32 on a RAM disk rejected altered firmware and apps, resumed after a torn sector, restored a renamed app from its backup and committed the receipt only after verifying installation. First-install BOOTSEL, physical interruption and the boot into the new release remain pending. Stable has no published release.

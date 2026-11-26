@@ -79,6 +79,14 @@ int main() {
                                                  CALC_ABI_VERSION, decoded),
             "legacy header remains discoverable");
     auto hybrid = header(1U);
+    auto requested=hybrid;
+    write_u32(requested,16U,CALC_CAPP_FLAG_EXECUTABLE|CALC_CAPP_STARTUP_WIFI|CALC_CAPP_STARTUP_BLUETOOTH);
+    require(calc::capp::decode_discovery_header(requested,physical_size,CALC_ABI_VERSION,decoded) &&
+            decoded.startup_flags==(CALC_CAPP_STARTUP_WIFI|CALC_CAPP_STARTUP_BLUETOOTH),"combined startup hints");
+    for(auto bad:{1U|32U,1U|CALC_CAPP_STARTUP_ETHERNET|CALC_CAPP_STARTUP_WIFI,0U}) {
+        write_u32(requested,16U,bad);
+        require(!calc::capp::decode_discovery_header(requested,physical_size,CALC_ABI_VERSION,decoded),"unsupported flags rejected");
+    }
     require(calc::capp::decode_discovery_header(hybrid, physical_size,
                                                  CALC_ABI_VERSION, decoded),
             "hybrid header is discoverable");

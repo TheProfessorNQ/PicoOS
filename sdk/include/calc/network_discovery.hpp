@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace calc::network_discovery {
@@ -37,7 +38,7 @@ struct Ipv4Address {
     [[nodiscard]] bool operator==(const Ipv4Address&) const = default;
 };
 
-inline constexpr std::size_t maximum_devices = 16U;
+inline constexpr std::size_t maximum_devices = 64U;
 inline constexpr std::size_t maximum_services_per_device = 8U;
 
 struct Service {
@@ -61,6 +62,8 @@ struct Observation {
 
 struct Device {
     Ipv4Address address{};
+    std::array<std::uint8_t, 6> mac{};
+    bool boot_request_seen{};
     std::array<char, 65> hostname{};
     std::array<Service, maximum_services_per_device> services{};
     std::size_t service_count{};
@@ -72,6 +75,13 @@ struct Device {
 class Inventory final {
 public:
     void clear();
+    // One inventory per network interface. An empty address or MAC means unknown.
+    [[nodiscard]] CalcResult observe_device(Ipv4Address address,
+        const std::array<std::uint8_t,6>& mac, std::int64_t observed_unix_seconds,
+        std::size_t& device_index);
+    // A datagram delivered to the local BOOTP server port. This path only observes.
+    [[nodiscard]] CalcResult observe_boot_request(std::span<const std::uint8_t> payload,
+        std::uint16_t source_port, std::int64_t observed_unix_seconds, std::size_t& device_index);
     [[nodiscard]] CalcResult observe(const Observation& observation,
                                      std::size_t& device_index,
                                      std::size_t& service_index);

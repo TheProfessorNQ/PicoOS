@@ -215,7 +215,7 @@ private:
         auto& registers = blocks_[block_];
         switch (command) {
             case 0x01U:
-                registers[socket_status_register] = registers[0]==2U ? 0x22U : 0x13U;
+                registers[socket_status_register] = registers[0]==0x84U ? 0x42U : registers[0]==2U ? 0x22U : 0x13U;
                 break;
             case 0x04U:
                 registers[socket_status_register] = 0x15U;

@@ -1102,6 +1102,8 @@ private:
                         const std::string_view name = catalog.profiles[index].label_text();
                         draw_text(this, 20, y + 5, name.data(),
                                   std::min<std::size_t>(name.size(), 31U), text, 1U);
+                        if (!catalog.profiles[index].languages)
+                            draw_text(this,230,y+5,"UNSUPPORTED",11U,muted,1U);
                         if (catalog.has_default && catalog.default_index == index)
                             draw_text(this, 291, y + 5, "*", 1U, brand_orange, 1U);
                     }
@@ -1143,13 +1145,15 @@ private:
                                     case calc::print::Language::pdf: value = "AUTO:PDF"; break;
                                     case calc::print::Language::postscript: value = "AUTO:PS"; break;
                                     case calc::print::Language::pcl5e: value = "AUTO:PCL"; break;
+                                    case calc::print::Language::pwg_raster: value = "AUTO:PWG"; break;
                                     case calc::print::Language::plain_text: value = "AUTO:TXT"; break;
-                                    case calc::print::Language::automatic: value = "AUTO"; break;
+                                    case calc::print::Language::automatic: value = "UNSUPPORTED"; break;
                                 }
                                 break;
                             case calc::print::Language::pdf: value = "PDF"; break;
                             case calc::print::Language::postscript: value = "POSTSCRIPT"; break;
                             case calc::print::Language::pcl5e: value = "PCL 5E"; break;
+                            case calc::print::Language::pwg_raster: value = "PWG RASTER"; break;
                             case calc::print::Language::plain_text: value = "TEXT"; break;
                         }
                     } else if (row == 2U) {

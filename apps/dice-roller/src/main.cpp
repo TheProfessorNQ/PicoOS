@@ -17,15 +17,50 @@ struct State {
 // the hybrid package's initialized data segments.
 bool history_writable{true};
 
-bool random_word(void* context, std::uint32_t& bits) {
-    const auto* api = static_cast<const CalcApi*>(context);
-    if (!calc_secure_random_is_available(api)) return false;
-    std::uint8_t b[4]{};
-    if (api->secure_random->fill(api->secure_random->context,b,sizeof(b)) != CALC_OK) return false;
-    bits=static_cast<std::uint32_t>(b[0]) | (static_cast<std::uint32_t>(b[1])<<8) |
-        (static_cast<std::uint32_t>(b[2])<<16) | (static_cast<std::uint32_t>(b[3])<<24);
-    return true;
+std::uint64_t now_us(const CalcApi* api) {
+    return api->core->monotonic_microseconds ? api->core->monotonic_microseconds(api->core->context) : 0;
 }
+void log_duration(const CalcApi* api, std::string_view field, std::uint64_t microseconds) {
+    if (!api->core->log || !api->core->monotonic_microseconds) return;
+    Text<64> message;
+    message.add("dice "); message.add(field); message.add("_us="); message.integer(microseconds);
+    api->core->log(api->core->context,CALC_LOG_DEBUG,message.bytes.data(),message.size);
+}
+
+struct RollEntropy {
+    const CalcApi* api;
+    // Keep unused hardware bits for the next face, color or roll in this session.
+    std::array<std::uint8_t,24> block{};
+    std::size_t next = block.size();
+    unsigned bits{}, remaining{};
+    CalcResult checkpoint = CALC_OK;
+    std::uint64_t wait_us{};
+
+    bool refill() {
+        checkpoint = calc::sdk::Canvas(api->display).present();
+        if (checkpoint != CALC_OK || !calc_secure_random_is_available(api)) return false;
+        auto* rng = api->secure_random;
+        const auto start = now_us(api);
+        const auto result = rng->fill(rng->context, block.data(), block.size());
+        wait_us += now_us(api) - start;
+        if (result != CALC_OK) return false;
+        next = 0;
+        return true;
+    }
+
+    static bool read(void* context, unsigned width, unsigned& value) {
+        auto& source = *static_cast<RollEntropy*>(context);
+        while (source.remaining < width) {
+            if (source.next == source.block.size() && !source.refill()) return false;
+            source.bits |= static_cast<unsigned>(source.block[source.next++]) << source.remaining;
+            source.remaining += 8;
+        }
+        value = source.bits & ((1U << width) - 1U);
+        source.bits >>= width;
+        source.remaining -= width;
+        return true;
+    }
+};
 void row(std::string_view s) {
     if(state.row_count>=state.rows.size())return;
     auto& text=state.rows[state.row_count]; text={};text.add(s);
@@ -53,7 +88,7 @@ constexpr std::string_view help[]{
     "Enter a roll below; Enter rolls again.",
     "F1 D20  F2 D6   F3 D8",
     "F4 D10  F5 D12  F6 D4",
-    "Die shortcuts fill the field; Enter rolls.",
+    "F1-F6 roll a die. Enter rolls it again.",
     "F7 history   F8 details   F9 / ? help",
     "? opens help without entering the field.",
     "COLOR button: choose your dice scheme.",
@@ -83,7 +118,7 @@ constexpr std::string_view help[]{
     "Repeats replace their previous outcome.",
     "Case and spaces do not make a new entry.",
     "Select history + Enter: full saved roll.",
-    "F1-F6 or Esc returns to the entry field.",
+    "F1-F6 roll from any Dice Roller page.",
     "Backspace edits only. F10 exits the app."
 };
 }
@@ -99,7 +134,7 @@ static CalcResult run_dice(const CalcApi* api,const CalcLaunchInfo* launch, bool
     history_writable=true;
     auto& save_allowed=history_writable;
     auto loaded=store.load();
-    const char* initial_status="F1-F6: fill a die   Enter: roll";
+    const char* initial_status="F1-F6: roll a die   Enter: roll expression";
     if(loaded.state==calc::sdk::SettingsLoadState::loaded) {
         if(loaded.schema!=2 || !decode(loaded.payload,state.history,state.preferred)) {
             state.history.count=0;save_allowed=false;initial_status="Saved history invalid; session only";
@@ -168,32 +203,49 @@ static CalcResult run_dice(const CalcApi* api,const CalcLaunchInfo* launch, bool
         constexpr std::string_view choices[]{"1D20","1D6","1D8","1D10","1D12","1D4"};
         (void)command.assign(choices[i]);if(mode!=Page::main)set_page(Page::main);form.focus(2);
     };
-    const auto perform_roll=[&]() {
-        auto error=evaluate(command.text(),state.scratch,random_word,const_cast<CalcApi*>(api));
-        if(!error)error=assign_colors(state.scratch,state.preferred,random_word,const_cast<CalcApi*>(api));
-        if(error){Text<96> text;text.add(error.message);text.add(" @");text.integer(error.position+1);status.set_text(text.view());form.focus(2);return;}
-        state.current=state.scratch;has_current=true;art.roll=&state.current;art.invalidate();
+    RollEntropy entropy{api};
+    const auto perform_roll=[&]() -> CalcResult {
+        const bool animate = api->core->monotonic_microseconds &&
+            api->display->struct_size >= CALC_DISPLAY_API_V0_6_SIZE && api->display->draw_indexed4;
+        entropy.wait_us = 0;
+        auto error=evaluate(command.text(),state.scratch,RollEntropy::read,&entropy);
+        unsigned representative_sides{};
+        if(!error)error=assign_colors(state.scratch,state.preferred,RollEntropy::read,&entropy);
+        if(!error && animate)error=choose_toss(state.scratch,RollEntropy::read,&entropy,representative_sides);
+        if (entropy.checkpoint != CALC_OK) return entropy.checkpoint;
+        log_duration(api,"rng",entropy.wait_us);
+        if(error){Text<96> text;text.add(error.message);text.add(" @");text.integer(error.position+1);status.set_text(text.view());form.focus(2);return CALC_OK;}
+        state.current=state.scratch;has_current=true;art.roll=&state.current;
+        art.representative_sides=representative_sides;art.invalidate();
+        const auto save_start = now_us(api);
         state.history.add(state.current);history_selection=0;
         const auto size=encode(state.history,state.encoded,state.preferred);
         if(save_allowed && store.save(2,{state.encoded.data(),size})==CALC_OK)status.set_text("Saved to history   Enter: roll again");
         else status.set_text("Roll kept this session; history not saved");
+        log_duration(api,"history",now_us(api)-save_start);
         art.pose=ResultArt::resting;
-        if(state.current.count && api->core->monotonic_microseconds &&
-           api->display->struct_size>=CALC_DISPLAY_API_V0_6_SIZE && api->display->draw_indexed4) {
+        if(state.current.count && animate) {
             toss_start=api->core->monotonic_microseconds(api->core->context);
             art.pose=0;
         }
         form.focus(2);
+        return CALC_OK;
     };
     for(;;){
         CalcResult result=CALC_OK;
+        bool settling_frame = false;
+        std::uint64_t settle_start{};
         if (mode==Page::main && art.pose!=ResultArt::resting) {
             constexpr std::array<unsigned,6> deadlines{60,120,185,255,335,430};
             const auto elapsed=(api->core->monotonic_microseconds(api->core->context)-toss_start)/1000U;
             const auto pose=static_cast<unsigned>(std::upper_bound(deadlines.begin(),deadlines.end(),elapsed)-deadlines.begin());
             if (pose!=art.pose) {
                 art.pose=pose;
-                if (pose==ResultArt::resting) art.invalidate();
+                if (pose==ResultArt::resting) {
+                    settle_start=now_us(api);
+                    settling_frame=true;
+                    art.invalidate();
+                }
                 else if (!art.full_damage()) result=art.draw_tumble(canvas);
             }
         }
@@ -202,6 +254,11 @@ static CalcResult run_dice(const CalcApi* api,const CalcLaunchInfo* launch, bool
         else result=mode==Page::main?form.draw_updates(canvas,background):page.draw_updates(canvas,background);
         if(result==CALC_OK)result=canvas.present();
         if(result!=CALC_OK)return result==CALC_ERROR_EXIT_REQUESTED?static_cast<CalcResult>(CALC_OK):result;
+        if (settling_frame) {
+            const auto end=now_us(api);
+            log_duration(api,"toss_elapsed",settle_start-toss_start);
+            log_duration(api,"settled_draw",end-settle_start);
+        }
         if((launch->flags & CALC_LAUNCH_FLAG_AUTOMATED_TEST)!=0)return CALC_OK;
         CalcInputEvent event{};event.struct_size=sizeof(event);
         result=api->input->poll_event(api->input->context,&event);
@@ -211,14 +268,16 @@ static CalcResult run_dice(const CalcApi* api,const CalcLaunchInfo* launch, bool
         if(event.type==CALC_INPUT_EVENT_TEXT && event.codepoint=='?'){
             if(mode!=Page::help){help_parent=mode;set_page(Page::help);}continue;
         }
+        std::uint16_t die_button{};
         if(event.type==CALC_INPUT_EVENT_KEY_DOWN){
-            if(event.key==CALC_KEY_MENU){fill_die(0);continue;}
-            if(event.key>=CALC_KEY_FUNCTION_2 && event.key<=CALC_KEY_FUNCTION_6){fill_die(event.key-CALC_KEY_FUNCTION_2+1);continue;}
+            if(event.key==CALC_KEY_MENU)die_button=d20.id();
+            else if(event.key>=CALC_KEY_FUNCTION_2 && event.key<=CALC_KEY_FUNCTION_6)
+                die_button=static_cast<std::uint16_t>(d6.id()+event.key-CALC_KEY_FUNCTION_2);
             if(event.key==CALC_KEY_FUNCTION_7){set_page(Page::history);continue;}
             if(event.key==CALC_KEY_FUNCTION_8 && has_current){detail_parent=Page::main;detail_roll=&state.current;set_page(Page::detail);continue;}
             if(event.key==CALC_KEY_FUNCTION_9){if(mode!=Page::help){help_parent=mode;set_page(Page::help);}continue;}
         }
-        if(mode!=Page::main){
+        if(mode!=Page::main && !die_button){
             auto action=page.handle(event);
             if(action.action==Action::cancelled || (action.action==Action::activated && action.control_id==42)){
                 set_page(mode==Page::detail?detail_parent:mode==Page::help?help_parent:Page::main);continue;
@@ -241,15 +300,19 @@ static CalcResult run_dice(const CalcApi* api,const CalcLaunchInfo* launch, bool
             }
             continue;
         }
-        auto action=form.handle(event);
+        const auto action=die_button ? EventResult{Action::activated,die_button} : form.handle(event);
         if(action.action==Action::cancelled){back_to_menu=true;return CALC_OK;}
         if(action.action!=Action::activated)continue;
-        if(action.control_id==2 || action.control_id==4)perform_roll();
+        const bool preset=action.control_id>=d20.id() && action.control_id<=d4.id();
+        if(preset)fill_die(action.control_id-d20.id());
+        if(preset || action.control_id==2 || action.control_id==4) {
+            result=perform_roll();
+            if(result!=CALC_OK)return result==CALC_ERROR_EXIT_REQUESTED?static_cast<CalcResult>(CALC_OK):result;
+        }
         else if(action.control_id==5)set_page(Page::history);
         else if(action.control_id==6 && has_current){detail_parent=Page::main;detail_roll=&state.current;set_page(Page::detail);}
         else if(action.control_id==7){help_parent=Page::main;set_page(Page::help);}
         else if(action.control_id==9)set_page(Page::colors);
-        else if(action.control_id>=10 && action.control_id<=15)fill_die(action.control_id-10);
     }
 }
 

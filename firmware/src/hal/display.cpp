@@ -141,7 +141,7 @@ void Display::write_command(std::uint8_t command, const std::uint8_t* data,
     busy_wait_us_32(1);
 }
 
-void Display::begin_pixel_write(int x, int y, int write_width, int write_height) {
+void Display::set_window(int x, int y, int write_width, int write_height) {
     const auto x_end = static_cast<std::uint16_t>(x + write_width - 1);
     const auto y_end = static_cast<std::uint16_t>(y + write_height - 1);
     const std::array<std::uint8_t, 4> columns = {
@@ -153,7 +153,10 @@ void Display::begin_pixel_write(int x, int y, int write_width, int write_height)
 
     write_command(command_column_address, columns.data(), columns.size());
     write_command(command_page_address, pages.data(), pages.size());
+}
 
+void Display::begin_pixel_write(int x, int y, int write_width, int write_height) {
+    set_window(x,y,write_width,write_height);
     gpio_put(board::display_cs_pin, false);
     gpio_put(board::display_dc_pin, false);
     spi_write_blocking(spi1, &command_memory_write, 1);
@@ -174,16 +177,22 @@ void Display::clear(Color color) {
 
 #if defined(PICOOS_SCREEN_CAPTURE)
 bool Display::read_row(unsigned y,std::span<std::uint8_t> rgb) {
-    if(y>=height || rgb.size()!=width*3) return false;
+    return y<height && read_region(0,static_cast<int>(y),width,1,rgb);
+}
+#endif
+
+static bool valid_region(int x,int y,int w,int h,std::size_t bytes) {
+    return x>=0 && y>=0 && w>0 && h>0 && w<=Display::width && h<=Display::height &&
+        x<=Display::width-w && y<=Display::height-h && bytes==static_cast<std::size_t>(w*h*3);
+}
+
+bool Display::read_region(int x,int y,int w,int h,std::span<std::uint8_t> rgb) {
+    if(!valid_region(x,y,w,h,rgb.size())) return false;
     // Same RAMRD framing proven by lcd_lab: one dummy byte, RGB666 data.
     // Foreground-only hook: all synchronous pixel/DMA writes have completed.
     const auto previous=spi_get_baudrate(spi1);
     spi_set_baudrate(spi1,1'000'000);
-    const std::uint8_t columns[]{0,0,1,63};
-    const std::uint8_t pages[]{static_cast<std::uint8_t>(y>>8),static_cast<std::uint8_t>(y),
-        static_cast<std::uint8_t>(y>>8),static_cast<std::uint8_t>(y)};
-    write_command(0x2a,columns,sizeof(columns));
-    write_command(0x2b,pages,sizeof(pages));
+    set_window(x,y,w,h);
     gpio_put(board::display_cs_pin,false);
     gpio_put(board::display_dc_pin,false);
     const std::uint8_t command=0x2e;
@@ -191,12 +200,18 @@ bool Display::read_row(unsigned y,std::span<std::uint8_t> rgb) {
     gpio_put(board::display_dc_pin,true);
     std::uint8_t dummy{};
     spi_read_blocking(spi1,0xff,&dummy,1);
-    spi_read_blocking(spi1,0xff,rgb.data(),rgb.size());
+    const int received=spi_read_blocking(spi1,0xff,rgb.data(),rgb.size());
     end_pixel_write();
     spi_set_baudrate(spi1,previous);
-    return true;
+    return received==static_cast<int>(rgb.size());
 }
-#endif
+
+void Display::restore_region(int x,int y,int w,int h,std::span<const std::uint8_t> rgb) {
+    if(!valid_region(x,y,w,h,rgb.size())) return;
+    begin_pixel_write(x,y,w,h);
+    spi_write_blocking(spi1,rgb.data(),rgb.size());
+    end_pixel_write();
+}
 
 void Display::fill_rectangle(int x, int y, int rectangle_width, int rectangle_height, Color color) {
     if (rectangle_width <= 0 || rectangle_height <= 0) {

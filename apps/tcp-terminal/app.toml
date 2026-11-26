@@ -1,10 +1,11 @@
 id = "8d89a859-3227-4f76-b1da-66786527e836"
 name = "TCP Terminal"
-version = "0.2.3"
+version = "0.2.4"
 author = "PicoOS Project"
 description = "Send ASCII commands and inspect raw TCP replies over PicoOS networking."
 
 [runtime]
+startup_network = "routed"
 abi_minimum = "0.28"
 stack_bytes = 16384
 heap_bytes = 1024

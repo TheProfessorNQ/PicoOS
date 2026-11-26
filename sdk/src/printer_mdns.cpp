@@ -7,6 +7,7 @@
 namespace calc::print::mdns_discovery {
 namespace {
 
+constexpr std::string_view canon_service = "_canon-chmp._tcp.local";
 constexpr std::string_view raw_service = "_pdl-datastream._tcp.local";
 constexpr std::string_view ipp_service = "_ipp._tcp.local";
 constexpr std::string_view ipps_service = "_ipps._tcp.local";
@@ -125,7 +126,7 @@ std::string_view model_from_txt(const calc::mdns::RecordSet& records,
 }
 
 std::string_view display_name(const std::string_view instance) {
-    for (const std::string_view suffix : {raw_service, ipp_service, ipps_service}) {
+    for (const std::string_view suffix : {raw_service, ipp_service, ipps_service, canon_service}) {
         if (instance.size() > suffix.size() + 1U &&
             instance[instance.size() - suffix.size() - 1U] == '.' &&
             calc::mdns::equal_name(instance.substr(instance.size() - suffix.size()), suffix))
@@ -199,88 +200,98 @@ CalcResult extract_candidates(const calc::mdns::RecordSet& records,
             calc::mdns::equal_name(record->owner_text(), raw_service))
             ++stats.raw_instances;
     }
-    for (std::size_t desc_index = 0U; desc_index < records.count(); ++desc_index) {
-        const calc::mdns::Record* descriptive_ptr = records.record(desc_index);
-        if (descriptive_ptr == nullptr ||
-            descriptive_ptr->type != calc::mdns::RecordType::pointer ||
-            (!calc::mdns::equal_name(descriptive_ptr->owner_text(), ipp_service) &&
-             !calc::mdns::equal_name(descriptive_ptr->owner_text(), ipps_service))) continue;
-        const calc::mdns::Record* descriptive_srv =
-            find_service(records, descriptive_ptr->target_text());
-        if (descriptive_srv == nullptr) continue;
-        const calc::mdns::Record* descriptive_address =
-            find_address(records, descriptive_srv->target_text());
-        if (descriptive_address == nullptr) continue;
-        ++stats.descriptive_matches;
+    // Prefer a directly usable IPP endpoint when one device has multiple services.
+    for (const auto browse_type : {ipp_service, ipps_service, canon_service, raw_service}) {
+        for (std::size_t desc_index = 0U; desc_index < records.count(); ++desc_index) {
+            const calc::mdns::Record* descriptive_ptr = records.record(desc_index);
+            if (descriptive_ptr == nullptr ||
+                descriptive_ptr->type != calc::mdns::RecordType::pointer ||
+                !calc::mdns::equal_name(descriptive_ptr->owner_text(), browse_type)) continue;
+            const calc::mdns::Record* descriptive_srv =
+                find_service(records, descriptive_ptr->target_text());
+            if (descriptive_srv == nullptr) continue;
+            const calc::mdns::Record* descriptive_address =
+                find_address(records, descriptive_srv->target_text());
+            if (descriptive_address == nullptr) continue;
+            bool duplicate{};
+            for (std::size_t existing = 0U; existing < count; ++existing)
+                duplicate = duplicate ||
+                    candidates[existing].address.bytes == descriptive_address->address;
+            if (duplicate) continue;
+            ++stats.descriptive_matches;
 
-        const calc::mdns::Record* raw_ptr{};
-        for (std::size_t raw_index = 0U; raw_index < records.count(); ++raw_index) {
-            const calc::mdns::Record* candidate = records.record(raw_index);
-            if (candidate == nullptr || candidate->type != calc::mdns::RecordType::pointer ||
-                !calc::mdns::equal_name(candidate->owner_text(), raw_service)) continue;
-            const calc::mdns::Record* service =
-                find_service(records, candidate->target_text());
-            if (service == nullptr || service->port != raw_tcp_port) continue;
-            const calc::mdns::Record* address =
-                find_address(records, service->target_text());
-            if (address != nullptr &&
-                same_address(address->address, descriptive_address->address)) {
-                raw_ptr = candidate;
-                break;
+            const calc::mdns::Record* raw_ptr{};
+            for (std::size_t raw_index = 0U; raw_index < records.count(); ++raw_index) {
+                const calc::mdns::Record* candidate = records.record(raw_index);
+                if (candidate == nullptr || candidate->type != calc::mdns::RecordType::pointer ||
+                    !calc::mdns::equal_name(candidate->owner_text(), raw_service)) continue;
+                const calc::mdns::Record* service =
+                    find_service(records, candidate->target_text());
+                if (service == nullptr || service->port != raw_tcp_port) continue;
+                const calc::mdns::Record* address =
+                    find_address(records, service->target_text());
+                if (address != nullptr &&
+                    same_address(address->address, descriptive_address->address)) {
+                    raw_ptr = candidate;
+                    break;
+                }
             }
-        }
 
-        std::uint32_t languages = languages_from_txt(
-            records, descriptive_ptr->target_text());
-        if (raw_ptr != nullptr)
-            languages |= languages_from_txt(records, raw_ptr->target_text());
-        if (languages == 0U) {
-            ++stats.missing_capabilities;
-        }
-        bool duplicate{};
-        for (std::size_t existing = 0U; existing < count; ++existing)
-            duplicate = duplicate ||
-                candidates[existing].address.bytes == descriptive_address->address;
-        if (duplicate) continue;
-        if (count == candidates.size()) return CALC_ERROR_NO_SPACE;
+            std::uint32_t languages = languages_from_txt(
+                records, descriptive_ptr->target_text());
+            if (raw_ptr != nullptr)
+                languages |= languages_from_txt(records, raw_ptr->target_text());
+            if (languages == 0U) {
+                ++stats.missing_capabilities;
+            }
+            if (count == candidates.size()) return CALC_ERROR_NO_SPACE;
 
-        Candidate candidate{};
-        candidate.address.bytes = descriptive_address->address;
-        const std::string_view resource = value_from_txt(
-            records, descriptive_ptr->target_text(), "rp");
-        if (!resource.empty() && resource.size() < candidate.ipp_resource.size())
-            std::copy(resource.begin(), resource.end(), candidate.ipp_resource.begin());
-        Profile& profile = candidate.profile;
-        std::string_view stable_identity = value_from_txt(
-            records, descriptive_ptr->target_text(), "UUID");
-        if (stable_identity.empty())
-            stable_identity = value_from_txt(
-                records, descriptive_ptr->target_text(), "printer-uuid");
-        if (stable_identity.empty()) stable_identity = descriptive_srv->target_text();
-        static_cast<void>(make_id(profile.id,
-            identity_hash(stable_identity, {})));
-        std::string_view name = display_name(descriptive_ptr->target_text());
-        if (!assign(profile.display_name, name)) {
-            name = descriptive_srv->target_text();
-            if (!assign(profile.display_name, name)) continue;
+            Candidate candidate{};
+            candidate.address.bytes = descriptive_address->address;
+            const std::string_view resource = value_from_txt(
+                records, descriptive_ptr->target_text(), "rp");
+
+            Profile& profile = candidate.profile;
+            std::string_view stable_identity = value_from_txt(
+                records, descriptive_ptr->target_text(), "UUID");
+            if (stable_identity.empty())
+                stable_identity = value_from_txt(
+                    records, descriptive_ptr->target_text(), "printer-uuid");
+            if (stable_identity.empty()) stable_identity = descriptive_srv->target_text();
+            static_cast<void>(make_id(profile.id,
+                identity_hash(stable_identity, {})));
+            std::string_view name = display_name(descriptive_ptr->target_text());
+            if (!assign(profile.display_name, name)) {
+                name = descriptive_srv->target_text();
+                if (!assign(profile.display_name, name)) continue;
+            }
+            static_cast<void>(make_host(profile.host, descriptive_address->address));
+            const std::string_view model = model_from_txt(
+                records, descriptive_ptr->target_text(),
+                raw_ptr == nullptr ? std::string_view{} : raw_ptr->target_text());
+            if (!model.empty()) static_cast<void>(assign(profile.model, model));
+            profile.evidence = evidence_mdns;
+            if (browse_type == ipp_service || browse_type == ipps_service) profile.evidence |= evidence_ipp;
+            if (browse_type == ipp_service) {
+                std::array<char, 130> path{};
+                if (resource.empty()) profile.set_ipp_endpoint(descriptive_srv->port, "/ipp/print");
+                else if (resource.front() == '/') profile.set_ipp_endpoint(descriptive_srv->port, resource);
+                else if (resource.size() + 1 < path.size()) {
+                    path[0] = '/';
+                    std::copy(resource.begin(), resource.end(), path.begin() + 1);
+                    profile.set_ipp_endpoint(descriptive_srv->port, path.data());
+                }
+            } else if (browse_type == canon_service || browse_type == raw_service) {
+                profile.set_ipp_endpoint(631, "/ipp/print");
+            }
+            profile.languages = languages;
+            profile.port = raw_tcp_port;
+            if (!valid(profile)) {
+                profile.model.fill('\0');
+                if (!valid(profile)) continue;
+            }
+            candidates[count++] = candidate;
         }
-        static_cast<void>(make_host(profile.host, descriptive_address->address));
-        const std::string_view model = model_from_txt(
-            records, descriptive_ptr->target_text(),
-            raw_ptr == nullptr ? std::string_view{} : raw_ptr->target_text());
-        if (!model.empty()) static_cast<void>(assign(profile.model, model));
-        profile.evidence = evidence_mdns | evidence_ipp;
-        profile.languages = languages;
-        profile.port = raw_tcp_port;
-        Profile validation = profile;
-        if (validation.languages == 0U)
-            validation.languages = language_bit(Language::plain_text);
-        if (!valid(validation)) {
-            profile.model.fill('\0');
-            validation.model.fill('\0');
-            if (!valid(validation)) continue;
-        }
-        candidates[count++] = candidate;
     }
     return CALC_OK;
 }

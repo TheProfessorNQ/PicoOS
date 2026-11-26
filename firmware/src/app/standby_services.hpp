@@ -2,6 +2,7 @@
 #include "app/audio.hpp"
 #include "app/bluetooth.hpp"
 #include "app/network_time.hpp"
+#include "app/local_datagrams.hpp"
 #include "app/network_maintenance.hpp"
 #include "app/network_worker.hpp"
 #include "app/tcp_router.hpp"
@@ -23,6 +24,7 @@ struct StandbyServices {
     SmbClient& smb;
     Audio& audio;
     NetworkMaintenance& maintenance;
+    LocalDatagrams& datagrams;
     bool radio_available{};
     bool started{}, ethernet_ok{}, tcp_ok{}, quiesced{}, pico_usb_absent{};
     void begin() {
@@ -39,6 +41,7 @@ struct StandbyServices {
         if(!started) {
             tcp_ok=tcp.suspend()==CALC_OK;
             if(!tcp_ok)return false; // Keep ownership and retry checked close.
+            if(datagrams.reset_udp()!=CALC_OK)return false;
             smb.disconnect();
             ethernet_ok=ethernet.standby(true)==CALC_OK;
             bluetooth.standby(true);

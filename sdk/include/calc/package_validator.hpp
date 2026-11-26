@@ -35,6 +35,7 @@ enum class PackageValidationError {
 };
 
 struct ValidatedPackage {
+    std::uint32_t startup_flags{};
     std::uint16_t format_minor{};
     std::uint16_t segment_count{};
     std::uint32_t execution_model{};

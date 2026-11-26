@@ -20,6 +20,7 @@ param(
     [switch]$RemoteUiTest,
     [switch]$ScreenCapture,
     [switch]$ControllerUpdate,
+    [switch]$Ota,
     [switch]$BluetoothData
 )
 
@@ -77,6 +78,10 @@ if ($RemoteUiTest) { $BuildDirectory += '-remote-ui' }
 elseif ($ScreenCapture) { $BuildDirectory += '-capture' }
 if ($ControllerUpdate) { $BuildDirectory += '-controller-update' }
 if ($BluetoothData) { $BuildDirectory += '-bluetooth-data' }
+if ($Ota) {
+    if ($Target -ne "pico2w") { throw "OTA targets the standard Pico 2 W." }
+    $BuildDirectory += "-ota"
+}
 $PicoSdkPath = Join-Path $ProjectRoot '.deps\pico-sdk'
 $ArmBin = Join-Path $ProjectRoot '.deps\arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi\bin'
 $PicotoolPath = Join-Path $ProjectRoot '.deps\pico-tools'
@@ -128,6 +133,7 @@ function Configure-Firmware {
         "-DPICOOS_KEYBOARD_PROBE_FAILURES=$KeyboardProbeFailures" `
         "-DPICOOS_STORAGE_PROBE_FAILURES=$StorageProbeFailures" `
         "-DPICOOS_REMOTE_UI_TEST=$($RemoteUiTest.IsPresent)" `
+        "-DPICOOS_OTA=$($Ota.IsPresent)" `
         "-DPICOOS_SCREEN_CAPTURE=$($ScreenCapture.IsPresent)" `
         "-DPICOOS_CONTROLLER_UPDATE=$($ControllerUpdate.IsPresent)" `
         "-DPICOOS_BLUETOOTH_DATA_VALIDATION=$($BluetoothData.IsPresent)"
@@ -187,6 +193,7 @@ function Build-Firmware {
         throw 'Firmware build completed without the expected BIN and UF2 outputs.'
     }
     $BinarySize = (Get-Item -LiteralPath $Binary).Length
+    if ($Ota) { $BinarySize += 64KB }
     if ($BinarySize -gt $ShellFlashLimit) {
         throw "Resident firmware is $BinarySize bytes and overlaps the app-allocation metadata at 1,408 KiB."
     }

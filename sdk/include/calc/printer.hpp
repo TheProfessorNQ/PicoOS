@@ -17,6 +17,7 @@ enum class Language : std::uint32_t {
     postscript = 2,
     pcl5e = 3,
     plain_text = 4,
+    pwg_raster = 5,
 };
 
 [[nodiscard]] constexpr std::uint32_t language_bit(const Language language) {
@@ -70,6 +71,13 @@ struct Profile {
     std::uint32_t default_paper{paper_none};
     std::uint32_t resolution_dpi{};
     std::uint16_t port{raw_tcp_port};
+    std::uint16_t ipp_port{};
+    std::uint16_t pwg_dpi{};
+    bool pwg_gray{};
+    // Discovered endpoints use a numeric IPv4 host. Its trailing storage
+    // holds the queue path; raw-only profiles retain full DNS name capacity.
+    bool set_ipp_endpoint(std::uint16_t service_port, std::string_view path);
+    [[nodiscard]] std::string_view ipp_path() const;
     std::int64_t last_seen_unix_seconds{};
 
     [[nodiscard]] std::string_view id_text() const;

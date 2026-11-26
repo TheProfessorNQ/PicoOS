@@ -101,19 +101,23 @@ CalcResult TcpRouter::fallback() {
 
 CalcResult TcpRouter::open(const CalcTcpStreamOpenRequest& request, CalcTcpStreamHandle& out) {
     out = 0;
-    if (request.struct_size < sizeof(request) || request.flags || request.reserved || !request.port ||
+    if (request.struct_size < sizeof(request) || request.flags > CALC_TCP_OPEN_WIFI_ONLY || request.reserved || !request.port ||
         request.timeout_milliseconds < 100U || request.timeout_milliseconds > 30'000U ||
         !(request.ipv4_address[0] | request.ipv4_address[1] | request.ipv4_address[2] | request.ipv4_address[3]) ||
         !clock_ || static_cast<unsigned>(preference_) > static_cast<unsigned>(settings::TcpRoute::wifi_only))
         return CALC_ERROR_INVALID_ARGUMENT;
     if (handle_ || active_) return CALC_ERROR_RESOURCE_BUSY;
     request_ = request;
+    const bool ethernet_only = request.flags == CALC_TCP_OPEN_ETHERNET_ONLY;
+    const bool wifi_only = request.flags == CALC_TCP_OPEN_WIFI_ONLY;
+    if (wifi_only && !wifi_.available()) return CALC_ERROR_NOT_FOUND;
+    request_.flags = 0;
     opened_ = clock_(clock_context_);
     established_ = false;
-    const bool wired = preference_ != settings::TcpRoute::wifi_only && ethernet_.available() &&
+    const bool wired = !wifi_only && (ethernet_only || preference_ != settings::TcpRoute::wifi_only) && ethernet_.available() &&
         (!ethernet_ready_ || ethernet_ready_(ethernet_context_));
-    if (!wired && preference_ == settings::TcpRoute::ethernet_only) return CALC_ERROR_NOT_FOUND;
-    may_fallback_ = wired && preference_ == settings::TcpRoute::automatic && wifi_.available();
+    if (!wired && !wifi_only && (ethernet_only || preference_ == settings::TcpRoute::ethernet_only)) return CALC_ERROR_NOT_FOUND;
+    may_fallback_ = !ethernet_only && wired && preference_ == settings::TcpRoute::automatic && wifi_.available();
     // Reserve at least half the caller's original deadline for Wi-Fi; never
     // wait more than two seconds on Ethernet when both routes are available.
     const auto budget = may_fallback_ && request.timeout_milliseconds >= 200U

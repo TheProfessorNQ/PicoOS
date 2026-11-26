@@ -58,6 +58,25 @@ struct EventResult {
     std::uint16_t control_id{};
 };
 
+inline bool selection_shortcut(const CalcInputEvent& event) {
+    return event.type == CALC_INPUT_EVENT_TEXT &&
+           (event.modifiers & CALC_INPUT_MODIFIER_CONTROL) &&
+           (event.codepoint == ' ' || event.codepoint == 'a' || event.codepoint == 'A');
+}
+
+inline bool typed_text(const CalcInputEvent& event) {
+    return event.type == CALC_INPUT_EVENT_TEXT && !(event.modifiers & CALC_INPUT_MODIFIER_CONTROL);
+}
+
+// An explicit editing gesture cancels a field's "replace default on first typing" behavior.
+inline bool editing_gesture(const CalcInputEvent& event) {
+    if (selection_shortcut(event)) return true;
+    if (event.type != CALC_INPUT_EVENT_KEY_DOWN) return false;
+    return event.key == CALC_KEY_BACKSPACE || event.key == CALC_KEY_DELETE ||
+           event.key == CALC_KEY_HOME || event.key == CALC_KEY_END ||
+           event.key == CALC_KEY_LEFT || event.key == CALC_KEY_RIGHT;
+}
+
 class Control {
 public:
     constexpr Control(const std::uint16_t id, const Rect bounds,
@@ -232,6 +251,115 @@ inline std::size_t previous_character(std::string_view text, std::size_t offset)
         if ((static_cast<unsigned char>(text[offset]) & 0xc0U) != 0x80U) break;
     }
     return offset;
+}
+
+struct TextRange {
+    std::size_t begin{}, end{};
+    bool operator==(const TextRange&) const = default;
+    bool empty() const { return begin == end; }
+    TextRange changed_span(TextRange other) const {
+        if (begin == other.begin) return {std::min(end,other.end),std::max(end,other.end)};
+        if (end == other.end) return {std::min(begin,other.begin),std::max(begin,other.begin)};
+        return {std::min(begin,other.begin),std::max(end,other.end)};
+    }
+};
+
+// Offsets are byte boundaries. The caret is the moving end of the selection.
+class Selection {
+public:
+    TextRange range(std::size_t cursor) const {
+        return {std::min(anchor_, cursor), std::max(anchor_, cursor)};
+    }
+    void reset(std::size_t cursor) { anchor_ = cursor; marking_ = false; }
+
+    Action navigate(const CalcInputEvent& event, std::string_view text, std::size_t& cursor) {
+        const bool ctrl = (event.modifiers & CALC_INPUT_MODIFIER_CONTROL) != 0U;
+        if (selection_shortcut(event)) {
+            if (event.codepoint == ' ') {
+                if (!marking_) anchor_ = cursor;
+                marking_ = !marking_;
+                return Action::handled;
+            }
+            if (event.codepoint == 'a' || event.codepoint == 'A') {
+                reset(0); cursor = text.size();
+                return Action::handled;
+            }
+        }
+        if (event.type != CALC_INPUT_EVENT_KEY_DOWN) return Action::ignored;
+        const auto selected = range(cursor);
+        if (event.key == CALC_KEY_BACK && (!selected.empty() || marking_)) {
+            reset(cursor);
+            return Action::handled;
+        }
+        const bool left = event.key == CALC_KEY_LEFT, right = event.key == CALC_KEY_RIGHT;
+        if (!left && !right && event.key != CALC_KEY_HOME && event.key != CALC_KEY_END)
+            return Action::ignored;
+        // Physical Home/End carry Shift from their printed second-function labels.
+        const bool extend = marking_ || ((left || right) && (event.modifiers & CALC_INPUT_MODIFIER_SHIFT));
+        if (event.key == CALC_KEY_HOME || (ctrl && left)) {
+            while (cursor && text[cursor-1] != '\n') --cursor;
+        } else if (event.key == CALC_KEY_END || (ctrl && right)) {
+            while (cursor < text.size() && text[cursor] != '\n') ++cursor;
+        } else if (!extend && !selected.empty()) {
+            cursor = left ? selected.begin : selected.end;
+        } else if (left) {
+            cursor = previous_character(text, cursor);
+        } else if (cursor < text.size()) {
+            cursor += font5x7::decode_utf8(text.data()+cursor, text.size()-cursor).bytes;
+        }
+        if (!extend) reset(cursor);
+        return Action::handled;
+    }
+
+    void vertical(std::size_t cursor, std::uint32_t modifiers) {
+        if (!marking_ && !(modifiers & CALC_INPUT_MODIFIER_SHIFT)) reset(cursor);
+    }
+
+    bool replace(char* bytes, std::size_t capacity, std::size_t& size, std::size_t& cursor,
+                 std::string_view replacement) {
+        const auto span = range(cursor);
+        const auto kept = size - (span.end - span.begin);
+        if (replacement.size() > capacity - kept) return false;
+        auto* tail = bytes + span.begin + replacement.size();
+        if (tail > bytes + span.end)
+            std::move_backward(bytes + span.end, bytes + size, tail + (size - span.end));
+        else if (tail < bytes + span.end)
+            std::move(bytes + span.end, bytes + size, tail);
+        std::copy(replacement.begin(), replacement.end(), bytes + span.begin);
+        size = kept + replacement.size();
+        cursor = span.begin + replacement.size();
+        bytes[size] = '\0';
+        reset(cursor);
+        return true;
+    }
+
+    bool erase(char* bytes, std::size_t capacity, std::size_t& size, std::size_t& cursor, bool forward) {
+        if (range(cursor).empty()) {
+            if (forward && cursor < size)
+                anchor_ = cursor + font5x7::decode_utf8(bytes+cursor, size-cursor).bytes;
+            else if (!forward && cursor)
+                anchor_ = previous_character({bytes,size},cursor);
+            else return false;
+        }
+        return replace(bytes,capacity,size,cursor,{});
+    }
+private:
+    std::size_t anchor_{};
+    bool marking_{};
+};
+
+inline std::size_t glyphs(std::string_view text) {
+    return std::count_if(text.begin(),text.end(),[](unsigned char c) { return (c & 0xc0U) != 0x80U; });
+}
+
+inline CalcResult highlight(const sdk::Canvas& canvas, TextRange range, std::size_t start,
+                            std::string_view shown, int x, int y, unsigned scale, CalcColor color) {
+    const auto first = std::max(range.begin, start);
+    const auto last = std::min(range.end, start + shown.size());
+    if (first >= last) return CALC_OK;
+    const auto cell = character_advance * scale;
+    return canvas.rectangle(x + static_cast<int>(glyphs({shown.data(), first-start})*cell), y,
+        static_cast<unsigned>(glyphs({shown.data()+first-start,last-first})*cell), glyph_height*scale, color);
 }
 
 inline CalcResult fill_if_opaque(const sdk::Canvas& canvas, const Control& control) {
@@ -413,18 +541,22 @@ public:
     }
     [[nodiscard]] std::string_view text() const { return {bytes_.data(), size_}; }
     [[nodiscard]] constexpr std::string_view placeholder() const { return placeholder_; }
+    [[nodiscard]] detail::TextRange selection() const { return selection_.range(cursor_); }
     [[nodiscard]] bool empty() const { return size_ == 0U; }
     [[nodiscard]] bool assign(const std::string_view value) {
         if (value.size() > Capacity || !detail::is_editable_text(value, false)) return false;
-        if (value != text() || cursor_ != value.size()) invalidate(text_bounds());
+        if (!selection().empty() || value != text() || cursor_ != value.size()) invalidate(text_bounds());
         std::copy(value.begin(), value.end(), bytes_.begin());
         size_ = cursor_ = value.size();
+        selection_.reset(cursor_);
         bytes_[size_] = '\0';
         return true;
     }
+    std::size_t cursor() const { return cursor_; }
     void clear() {
         if (size_ != 0U || cursor_ != 0U) invalidate(text_bounds());
         size_ = cursor_ = 0U;
+        selection_.reset(cursor_);
         bytes_[0] = '\0';
     }
     void set_placeholder(const std::string_view value) { placeholder_ = value; if (empty()) invalidate(text_bounds()); }
@@ -448,6 +580,11 @@ public:
         const auto source = showing_placeholder ? placeholder_
             : std::string_view(bytes_.data() + start, content.size() - start);
         const auto shown = detail::fitted(source, bounds(), style().padding, style().text_scale);
+        if (!showing_placeholder) {
+            result = detail::highlight(canvas, selection(), start, shown, x()+static_cast<int>(style().padding),
+                detail::text_y(bounds(), style().text_scale), style().text_scale, style().focus);
+            if (result != CALC_OK) return result;
+        }
         if (!shown.empty()) {
             result = canvas.text(x() + static_cast<std::int32_t>(style().padding),
                                  detail::text_y(bounds(), style().text_scale), shown,
@@ -473,6 +610,7 @@ public:
         const auto old_caret = caret_bounds(old_view.column);
         const auto old_size = size_;
         const auto old_cursor = cursor_;
+        const auto before = selection();
         const auto action = handle_event(event);
         const auto next_view = view();
         if (old_view.start != next_view.start ||
@@ -480,12 +618,22 @@ public:
             invalidate(text_bounds());
         } else if (action == Action::changed) {
             auto area = text_bounds();
-            const auto column = std::min(old_view.column, next_view.column);
+            const auto first = std::min(before.begin, cursor_);
+            const auto column = first > next_view.start
+                ? detail::glyphs({bytes_.data()+next_view.start,first-next_view.start}) : 0U;
             const auto offset = std::min<std::uint64_t>(area.width,
                 column * static_cast<std::uint64_t>(detail::character_advance) * style().text_scale);
             area.x += static_cast<std::int32_t>(offset);
             area.width -= static_cast<std::uint32_t>(offset);
             invalidate(area);
+        } else if ((!before.empty() || !selection().empty()) && before != selection()) {
+            const auto span = before.changed_span(selection());
+            const auto lo = std::max(next_view.start, span.begin);
+            const auto hi = std::max(lo,span.end);
+            const auto visible = bytes_.data()+next_view.start;
+            const auto first = caret_bounds(detail::glyphs({visible,lo-next_view.start}));
+            const auto last = caret_bounds(detail::glyphs({visible,hi-next_view.start}));
+            invalidate({first.x,first.y,static_cast<unsigned>(last.x-first.x)+1U,first.height});
         } else if (old_cursor != cursor_) {
             invalidate(old_caret);
             invalidate(caret_bounds(next_view.column));
@@ -494,53 +642,19 @@ public:
     }
     [[nodiscard]] Action handle_event(const CalcInputEvent& event) {
         if (!enabled() || !visible()) return Action::ignored;
-        if (event.type == CALC_INPUT_EVENT_TEXT) {
+        if (selection_.navigate(event, text(), cursor_) == Action::handled) return Action::handled;
+        if (typed_text(event)) {
             if (!detail::is_editable_codepoint(event.codepoint, false)) return Action::ignored;
             char character[5]{};
             const auto length = font5x7::encode_utf8(event.codepoint, character);
-            if (length > Capacity - size_) return Action::ignored;
-            std::move_backward(bytes_.begin() + cursor_, bytes_.begin() + size_,
-                               bytes_.begin() + size_ + length);
-            std::copy_n(character, length, bytes_.begin() + cursor_);
-            cursor_ += length;
-            size_ += length;
-            bytes_[size_] = '\0';
-            return Action::changed;
+            return selection_.replace(bytes_.data(), Capacity, size_, cursor_, {character,length})
+                ? Action::changed : Action::ignored;
         }
         if (event.type != CALC_INPUT_EVENT_KEY_DOWN) return Action::ignored;
         if (event.key == CALC_KEY_CONFIRM) return Action::activated;
-        const bool shifted = (event.modifiers & CALC_INPUT_MODIFIER_SHIFT) != 0U;
-        if (event.key == CALC_KEY_HOME || (shifted && event.key == CALC_KEY_LEFT)) {
-            cursor_ = 0U;
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_END || (shifted && event.key == CALC_KEY_RIGHT)) {
-            cursor_ = size_;
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_DELETE && cursor_ < size_) {
-            const auto count = font5x7::decode_utf8(bytes_.data() + cursor_, size_ - cursor_).bytes;
-            std::move(bytes_.begin() + cursor_ + count, bytes_.begin() + size_, bytes_.begin() + cursor_);
-            size_ -= count;
-            bytes_[size_] = '\0';
-            return Action::changed;
-        }
-        if (event.key == CALC_KEY_LEFT) {
-            cursor_ = detail::previous_character(text(), cursor_);
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_RIGHT) {
-            cursor_ += font5x7::decode_utf8(bytes_.data() + cursor_, size_ - cursor_).bytes;
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_BACKSPACE && cursor_ != 0U) {
-            const auto previous = detail::previous_character(text(), cursor_);
-            std::move(bytes_.begin() + cursor_, bytes_.begin() + size_, bytes_.begin() + previous);
-            size_ -= cursor_ - previous;
-            cursor_ = previous;
-            bytes_[size_] = '\0';
-            return Action::changed;
-        }
+        if (event.key == CALC_KEY_DELETE || event.key == CALC_KEY_BACKSPACE)
+            return selection_.erase(bytes_.data(), Capacity, size_, cursor_, event.key == CALC_KEY_DELETE)
+                ? Action::changed : Action::ignored;
         return Action::ignored;
     }
 
@@ -571,6 +685,7 @@ private:
     std::array<char, Capacity + 1U> bytes_{};
     std::size_t size_{};
     std::size_t cursor_{};
+    detail::Selection selection_{};
     std::string_view placeholder_{};
 };
 
@@ -593,6 +708,7 @@ public:
     [[nodiscard]] constexpr std::size_t capacity() const { return Capacity; }
     [[nodiscard]] std::size_t size() const { return size_; }
     [[nodiscard]] std::size_t cursor() const { return cursor_; }
+    [[nodiscard]] detail::TextRange selection() const { return selection_.range(cursor_); }
     [[nodiscard]] bool empty() const { return size_ == 0U; }
     [[nodiscard]] bool full() const { return size_ == Capacity; }
     [[nodiscard]] std::size_t scroll_row() const { return scroll_row_; }
@@ -604,14 +720,16 @@ public:
         size_ = 0U;
         cursor_ = 0U;
         scroll_row_ = 0U;
+        selection_.reset(cursor_);
     }
 
     bool assign(const std::string_view value) {
         if (value.size() > Capacity || !detail::is_editable_text(value, true)) return false;
-        if (value != text() || cursor_ != value.size()) invalidate(content_bounds());
+        if (!selection().empty() || value != text() || cursor_ != value.size()) invalidate(content_bounds());
         std::copy(value.begin(), value.end(), bytes_);
         size_ = value.size();
         cursor_ = size_;
+        selection_.reset(cursor_);
         bytes_[size_] = '\0';
         ensure_cursor_visible();
         return true;
@@ -688,7 +806,20 @@ public:
                     const auto line = line_at(position, columns);
                     start = position; end = line.end; position = line.next;
                 }
-                if (end != start) result = canvas.text(text_x, top, std::string_view(bytes_+start,end-start), foreground_for_state(),scale);
+                const auto count = font5x7::byte_count_for_glyphs(bytes_+start,end-start,columns);
+                const std::string_view shown{bytes_+start,count};
+                if (!shown.empty()) result = detail::highlight(canvas, selection(), start,
+                    shown,text_x,top,scale,style().focus);
+                // Give a selected line break a visible cell when there is room.
+                if (result == CALC_OK && (rows > starts.size() || row < stored) && end < size_ && bytes_[end] == '\n' &&
+                    selection().begin <= end && end < selection().end) {
+                    const auto column = detail::glyphs({bytes_+start,end-start});
+                    if (column < columns)
+                        result = canvas.rectangle(text_x+static_cast<int>(column*detail::character_advance*scale),
+                            top,detail::character_advance*scale,detail::glyph_height*scale,style().focus);
+                }
+                if (result != CALC_OK) return result;
+                if (!shown.empty()) result = canvas.text(text_x, top, shown, foreground_for_state(),scale);
                 if (result != CALC_OK) return result;
             }
             const auto used = static_cast<std::uint32_t>(rows*line_height);
@@ -710,7 +841,9 @@ public:
     [[nodiscard]] Action handle(const CalcInputEvent& event) {
         const auto columns = visible_columns();
         const auto old_cursor = cursor_;
+        const auto before = selection();
         const auto old_position = visual_position(cursor_, columns);
+        const auto edit_start = before.empty() ? old_position : visual_position(before.begin, columns);
         const auto old_caret = caret_bounds(old_position);
         const auto old_scroll = scroll_row_;
         const auto action = handle_event(event);
@@ -722,12 +855,26 @@ public:
             // Reflow may move the word preceding the edit onto the previous
             // visual row. Rows before that cannot change.
             auto area = content_bounds();
-            auto first = std::min(old_position.row, next_position.row);
+            auto first = std::min(edit_start.row, next_position.row);
             if (first != 0U) --first;
             const auto offset = std::min<std::size_t>(area.height,
                 (first > scroll_row_ ? first-scroll_row_ : 0U)*detail::multiline_advance*style().text_scale);
             area.y += static_cast<std::int32_t>(offset); area.height -= static_cast<std::uint32_t>(offset);
             invalidate(area);
+        } else if ((!before.empty() || !selection().empty()) && before != selection()) {
+            const auto span = before.changed_span(selection());
+            const auto lo = visual_position(span.begin, columns);
+            const auto hi = visual_position(span.end, columns);
+            const auto area = content_bounds();
+            const auto line = detail::multiline_advance*style().text_scale;
+            const auto top = std::max(lo.row,scroll_row_);
+            const auto bottom = std::min(hi.row+1,scroll_row_+visible_rows());
+            if (bottom > top) {
+                const auto first = caret_bounds(lo), last = caret_bounds(hi);
+                if (lo.row == hi.row) invalidate({first.x,first.y,static_cast<unsigned>(last.x-first.x)+1U,first.height});
+                else invalidate({area.x,area.y+static_cast<int>((top-scroll_row_)*line),area.width,
+                                 static_cast<unsigned>((bottom-top)*line)});
+            }
         } else if (cursor_ != old_cursor) {
             invalidate(old_caret); invalidate(caret_bounds(next_position));
         }
@@ -735,51 +882,31 @@ public:
     }
     [[nodiscard]] Action handle_event(const CalcInputEvent& event) {
         if (!enabled() || !visible()) return Action::ignored;
-        if (event.type == CALC_INPUT_EVENT_TEXT) {
+        if (selection_.navigate(event, text(), cursor_) == Action::handled) {
+            ensure_cursor_visible();
+            return Action::handled;
+        }
+        if (typed_text(event)) {
             if (!detail::is_editable_codepoint(event.codepoint, false) ||
                 !insert_character(event.codepoint))
                 return Action::ignored;
             return Action::changed;
         }
         if (event.type != CALC_INPUT_EVENT_KEY_DOWN) return Action::ignored;
-        const bool shifted = (event.modifiers & CALC_INPUT_MODIFIER_SHIFT) != 0U;
-        if (event.key == CALC_KEY_HOME || (shifted && event.key == CALC_KEY_LEFT)) {
-            while (cursor_ != 0U && bytes_[cursor_ - 1U] != '\n') --cursor_;
-            ensure_cursor_visible();
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_END || (shifted && event.key == CALC_KEY_RIGHT)) {
-            while (cursor_ < size_ && bytes_[cursor_] != '\n') ++cursor_;
-            ensure_cursor_visible();
-            return Action::handled;
-        }
-        if (event.key == CALC_KEY_DELETE && cursor_ < size_) {
-            const auto count = font5x7::decode_utf8(bytes_ + cursor_, size_ - cursor_).bytes;
-            std::move(bytes_ + cursor_ + count, bytes_ + size_, bytes_ + cursor_);
-            size_ -= count;
-            bytes_[size_] = '\0';
+        if (event.key == CALC_KEY_DELETE || event.key == CALC_KEY_BACKSPACE) {
+            if (!selection_.erase(bytes_, Capacity, size_, cursor_, event.key == CALC_KEY_DELETE))
+                return Action::ignored;
             ensure_cursor_visible();
             return Action::changed;
         }
         switch (event.key) {
             case CALC_KEY_CONFIRM:
                 return insert_character('\n') ? Action::changed : Action::ignored;
-            case CALC_KEY_BACKSPACE:
-                return erase_previous() ? Action::changed : Action::ignored;
-            case CALC_KEY_LEFT:
-                if (cursor_ == 0U) return Action::ignored;
-                cursor_ = detail::previous_character(text(), cursor_);
-                ensure_cursor_visible();
-                return Action::handled;
-            case CALC_KEY_RIGHT:
-                if (cursor_ == size_) return Action::ignored;
-                cursor_ += font5x7::decode_utf8(bytes_ + cursor_, size_ - cursor_).bytes;
-                ensure_cursor_visible();
-                return Action::handled;
             case CALC_KEY_UP:
-                return move_vertical(-1) ? Action::handled : Action::ignored;
             case CALC_KEY_DOWN:
-                return move_vertical(1) ? Action::handled : Action::ignored;
+                if (!move_vertical(event.key == CALC_KEY_UP ? -1 : 1)) return Action::ignored;
+                selection_.vertical(cursor_,event.modifiers);
+                return Action::handled;
             default: return Action::ignored;
         }
     }
@@ -881,23 +1008,7 @@ private:
     bool insert_character(const std::uint32_t value) {
         char character[5]{};
         const auto length = font5x7::encode_utf8(value, character);
-        if (length > Capacity - size_) return false;
-        std::move_backward(bytes_ + cursor_, bytes_ + size_, bytes_ + size_ + length);
-        std::copy_n(character, length, bytes_ + cursor_);
-        cursor_ += length;
-        size_ += length;
-        bytes_[size_] = '\0';
-        ensure_cursor_visible();
-        return true;
-    }
-
-    bool erase_previous() {
-        if (cursor_ == 0U) return false;
-        const auto previous = detail::previous_character(text(), cursor_);
-        std::move(bytes_ + cursor_, bytes_ + size_, bytes_ + previous);
-        size_ -= cursor_ - previous;
-        cursor_ = previous;
-        bytes_[size_] = '\0';
+        if (!selection_.replace(bytes_, Capacity, size_, cursor_, {character,length})) return false;
         ensure_cursor_visible();
         return true;
     }
@@ -930,6 +1041,7 @@ private:
     char bytes_[Capacity + 1U]{};
     std::size_t size_{};
     std::size_t cursor_{};
+    detail::Selection selection_{};
     std::size_t scroll_row_{};
     bool bottom_up_{};
     std::string_view placeholder_{};

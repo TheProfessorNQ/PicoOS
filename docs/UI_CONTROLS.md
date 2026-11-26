@@ -108,10 +108,14 @@ Long words wrap at the field width. Only Enter inserts a newline. A focused
 `TextBox` shows its caret at the insertion point and scrolls to show the
 trailing characters while typing.
 
-Home/End and Shift+Left/Right move to the beginning/end of a TextBox. In a
+Home/End and Ctrl+Left/Right move to the beginning/end of a TextBox. In a
 TextArea they target the current newline-delimited logical line, even when it
-wraps. Shift-arrow movement does not select text. Delete removes the next
-complete UTF-8 character, including a newline, and is a no-op at the end.
+wraps. Shift+Left/Right selects complete UTF-8 characters, including newlines.
+Shift+Up/Down extends a TextArea selection by visual row. Plain Left/Right
+collapses a selection to its near/far edge. Ctrl+Space toggles selection by
+plain arrows, and Ctrl+A selects the entire field. Typing replaces selected
+text if the replacement fits. Backspace and Delete remove the selected range.
+Forward app-level Ctrl+A and Ctrl+Space events to the focused text editor.
 These keys also work inside an active DataGrid cell editor; they do not commit
 the draft or navigate out of it. See `KEYBOARD.md` for the PicoCalc green labels.
 

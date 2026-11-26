@@ -1,10 +1,11 @@
 id = "249857f9-0a9c-4594-adfa-d64096125ce9"
 name = "SSH Terminal"
-version = "0.3.3"
+version = "0.3.4"
 author = "PicoOS Project"
 description = "Open an interactive SSH shell with verified host keys and saved profiles."
 
 [runtime]
+startup_network = "routed"
 abi_minimum = "0.28"
 stack_bytes = 28672
 heap_bytes = 0

@@ -1,9 +1,10 @@
 id = "cc557122-4c39-47db-91bf-a5b0cf11d821"
 name = "Memory + Ethernet"
-version = "0.1.0"
+version = "0.1.1"
 author = "PicoOS Project"
 description = "Restricted shared-bus integrity fixture for the isolated PC adapter."
 [runtime]
+startup_network = "ethernet"
 abi_minimum = "0.28"
 stack_bytes = 16384
 heap_bytes = 1024

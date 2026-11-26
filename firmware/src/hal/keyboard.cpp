@@ -1,5 +1,6 @@
 #include "hal/keyboard.hpp"
 #include "hal/controller_i2c.hpp"
+#include <picoos/stm32/battery_gauge.hpp>
 #include <calc/settings.hpp>
 #if defined(PICOOS_REMOTE_UI_TEST)
 #include "app/remote_ui.hpp"
@@ -244,7 +245,11 @@ void Keyboard::suspend_input(bool suspended) {
     if (samples_) xQueueReset(samples_);
     // Keep synthetic releases for the parked app, but drop sleeping-time
     // input before it reaches the policy. Never replay presses on resume.
-    if (suspended) input_policy_.recover(time_us_64());
+    if (suspended) {
+        lcd_keys_down_ = 0;
+        popup_deferred_count_ = 0;
+        input_policy_.recover(time_us_64());
+    }
 }
 void Keyboard::poll_suspended_input() {
     const BusLock lock(bus_mutex_);
@@ -342,6 +347,52 @@ bool Keyboard::read_sample(Sample& sample) {
 
 bool Keyboard::poll(KeyEvent& event, KeyEvent* sampled) {
     handle_power_button();
+    if (popup_deferred_count_) {
+        event=popup_deferred_[0];
+        if (--popup_deferred_count_) popup_deferred_[0]=popup_deferred_[1];
+        if (sampled) *sampled={};
+    } else {
+        read_input_event(event,sampled);
+    }
+    if (consume_battery_key(event,true)) event={};
+    return true;
+}
+
+bool Keyboard::consume_battery_key(const KeyEvent& event,bool allow_open) {
+    if (popup_escape_down_ && event.code==input::raw_escape) {
+        if (event.state==KeyState::released) popup_escape_down_=false;
+        return true;
+    }
+    if (!battery_popup_ || (event.code!='b' && event.code!='B') ||
+        event.modifiers!=CALC_INPUT_MODIFIER_ALT) return false;
+    if (event.state==KeyState::released) battery_key_down_=false;
+    if (event.state==KeyState::pressed && !battery_key_down_) {
+        battery_key_down_=true;
+        if (allow_open) battery_popup_();
+    }
+    return true;
+}
+
+void Keyboard::wait_for_battery_popup() {
+    const auto until=time_us_64()+2'000'000U;
+    while (time_us_64()<until && !power_request_pending_.load(std::memory_order_acquire)) {
+        KeyEvent event{};
+        read_input_event(event,nullptr);
+        if (event.state!=KeyState::none && !consume_battery_key(event,false)) {
+            if (event.code==input::raw_escape && event.state==KeyState::pressed) {
+                popup_escape_down_=true;
+                break;
+            }
+            popup_deferred_[popup_deferred_count_++]=event;
+            // Releasing a held Alt leaves the notice visible. Any subsequent
+            // input resumes the app and is delivered in its original order.
+            if (event.code!=input::raw_alt || event.state!=KeyState::released || popup_deferred_count_==2) break;
+        }
+        sleep_ms(5);
+    }
+}
+
+void Keyboard::read_input_event(KeyEvent& event, KeyEvent* sampled) {
     event = {};
     if (sampled != nullptr) *sampled = {};
     Sample sample{};
@@ -354,6 +405,7 @@ bool Keyboard::poll(KeyEvent& event, KeyEvent* sampled) {
         if (sample.reset) input_policy_.recover(sample.timestamp);
         else input_policy_.feed(sample.raw, sample.timestamp);
     }
+    if (sample.reset) lcd_keys_down_ = 0;
     if (sampled != nullptr && sample.raw.state != input::PhysicalState::none) {
         sampled->code = sample.raw.code;
         sampled->state = static_cast<KeyState>(sample.raw.state);
@@ -377,7 +429,18 @@ bool Keyboard::poll(KeyEvent& event, KeyEvent* sampled) {
         event.timestamp_microseconds=processed.timestamp_microseconds;
     }
 #endif
-    return true;
+    if (lcd_shortcut_ && event.modifiers == CALC_INPUT_MODIFIER_ALT &&
+        (event.code == ',' || event.code == '.')) {
+        const unsigned bit = event.code == ',' ? 1U : 2U;
+        if (event.state == KeyState::pressed) lcd_keys_down_ |= bit;
+        if (event.state == KeyState::released && (lcd_keys_down_ & bit)) {
+            lcd_keys_down_ &= ~bit;
+            // Stock can also step PWM on physical release. Write the absolute
+            // Settings level after that edge so a held chord moves one step.
+            lcd_shortcut_(event.code == ',' ? -1 : 1);
+        }
+        event = {};
+    }
 }
 
 bool Keyboard::set_backlight(std::uint8_t brightness) {
@@ -415,27 +478,42 @@ bool Keyboard::read_controller_caps(void* context, bool& enabled) {
 }
 
 bool Keyboard::read_battery(BatteryState& state) {
+    namespace gauge = picoos::stm32::battery;
     const BusLock lock(bus_mutex_);
     std::uint16_t value{};
-    if (!read_register(battery_register, value)) {
+    state = {};
+    const bool qualified = controller_build_id_ == gauge::controller_build;
+    const auto reg = qualified ? gauge::report_register : battery_register;
+    if (!read_register(reg, value) || static_cast<std::uint8_t>(value) != reg) {
         return false;
     }
     const auto encoded = static_cast<std::uint8_t>(value >> 8U);
     state.percent = static_cast<std::uint8_t>(encoded & 0x7fU);
-    state.charging = (encoded & 0x80U) != 0U;
+    if (state.percent <= 100 && (qualified || encoded != 0)) {
+        state.status = BatteryState::Status::valid;
+        state.charging = (encoded & 0x80U) != 0U;
+    } else if (qualified && encoded == gauge::absent) {
+        state.status = BatteryState::Status::absent;
+    } else if (qualified && encoded == gauge::settling) {
+        state.status = BatteryState::Status::settling;
+    }
     return true;
 }
 
 bool Keyboard::standby_on_battery() {
     const BusLock lock(bus_mutex_);
     std::uint16_t response{};
-    return controller_build_id_ == 0x53540112U && read_register(0x12, response) && response == 0x0112;
+    return (controller_build_id_ == 0x53540112U || controller_build_id_ == picoos::stm32::battery::controller_build) &&
+           read_register(0x12, response) && response == 0x0112;
 }
 
 void Keyboard::reset_input_behavior() {
     const BusLock lock(bus_mutex_);
     if (samples_ != nullptr) xQueueReset(samples_);
     input_policy_.reset();
+    lcd_keys_down_ = 0;
+    popup_deferred_count_=0;
+    popup_escape_down_=battery_key_down_=false;
     if (extended_input_ && controller_keys_ != nullptr) controller_keys_->restart();
 }
 

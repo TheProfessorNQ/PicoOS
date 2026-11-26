@@ -1,4 +1,4 @@
-#include "../../apps/bootp-assign/src/protocol.hpp"
+#include <calc/bootp.hpp>
 #include <cstdlib>
 #include <iostream>
 void check(bool ok,const char* what){if(!ok){std::cerr<<what<<'\n';std::exit(1);}}

@@ -26,7 +26,8 @@ biased residues; it does not simply scale/round a floating-point draw.
 Type an expression and press Enter. Left/Right edits; Up/Down recalls the eight
 most recent expressions. Errors keep the entry available for correction.
 Home (Shift+Tab) and End (Shift+Del) move to the start/end of the input line;
-Shift+Left/Right do the same. Shift may be held or tapped first. Plain Delete
+Ctrl+Left/Right do the same. Shift+Left/Right selects text character by character.
+Type to replace a selection, or use Delete or Backspace to remove it. Plain Delete
 removes the next character, while Backspace removes the previous character.
 Home never opens a menu or changes page. Break (Shift+Esc) is distinct from
 Escape and currently has no Calculator action; Escape remains back/cancel.

@@ -1,5 +1,26 @@
 # Firmware readiness — current assessment
 
+2026-11-26 — Standard Pico 2 W signed network update preview 2 was published to the public PicoOS-Releases repository. Source and the Windows CNG signing identity stay private. The resident and recovery cross-builds, all 31 coordinated app packages, sparse UF2 checks, and an anonymous download through the updater TLS client passed. The production installer running against FAT32 on a RAM disk rejected altered firmware and apps, resumed after a torn sector, restored a renamed app from its backup and committed the receipt only after verifying installation. First-install BOOTSEL, physical interruption and the boot into the new release remain pending. Stable has no published release.
+
+2026-11-26 — PRINT-1 now includes CHMP discovery and PWG Raster submission
+over IPP. Ten focused host suites and the standard Pico 2 W Release build
+passed. For hardware acceptance, install the candidate, scan once on the
+reporting LAN, select Canon TR7000 series as default and print one sample.
+Record scan stability and the actual sheet count and appearance.
+
+2026-11-26 — PRINT-1 remains open on hardware. A Settings printer scan restarted
+in phase P1. The standard Pico 2 W candidate uses reserved app SRAM for discovery
+scratch. Seven focused host suites passed. Next is one scan on the reporting
+network after installation, with its completion status and fault log captured.
+
+2026-11-26 — App-declared network and Bluetooth preparation passed host routing, package, lifetime and power-policy checks. Standard Pico 2 W everyday Release and five updated app packages built. Installation and cold-radio launch timing remain pending.
+
+2026-11-26 — The Alt+B battery popup passed patterned-screen restoration and keyboard tests. The everyday Pico 2 W image and matching 53540113 controller application built. Verify the popup over an app on the LCD, including the absent-battery red X, on the next coordinated installation.
+
+2026-11-26 — Alt+comma/period LCD control on the extended keyboard passed host input and settings regressions and the standard Pico 2 W Release build. Physical verification of brightness and punctuation suppression remains pending.
+
+2026-11-25 battery reporting candidate: stock controller, keyboard HAL and RTC-admission host suites passed. The everyday standard Pico 2 W image and controller 53540113 built. Hardware acceptance of the new register and USB-powered reinsertion is pending.
+
 2026-11-25 — Standard Pico 2 W everyday firmware 810569D4 passed flash verification. Provisional resource format 0.5 validates executable data and the chunk digest index once at launch. Host tests exercised corrupt chunks, strict installation and same-file resource binding. The original D&D Companion stopwatch measurement was 15.89 seconds.
 
 On 2026-11-25 the user confirmed automatic standby after 15 seconds on battery with standard Pico 2 W build 8666264A and controller 53540112. A short Power press restored the unsaved note and caret, and editing resumed. Power consumption remains unmeasured.

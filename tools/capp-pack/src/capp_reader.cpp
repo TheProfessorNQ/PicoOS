@@ -339,7 +339,7 @@ ParseResult parse_package(const std::span<const std::uint8_t> bytes) {
         result.error = "declared file size does not match the physical file";
         return result;
     }
-    if (header.flags != CALC_CAPP_FLAG_EXECUTABLE || header.abi_minimum > header.abi_maximum ||
+    if (!calc_capp_valid_flags(header.flags) || header.abi_minimum > header.abi_maximum ||
         application_id_is_zero || header.target_id != CALC_CAPP_TARGET_PICOOS_RP2350_ARM_S ||
         (xip_only ? !all_zero(bytes.subspan(108, 20))
                 : resource_package ? !all_zero(bytes.subspan(124, 4))

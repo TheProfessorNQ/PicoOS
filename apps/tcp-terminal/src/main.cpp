@@ -455,7 +455,9 @@ private:
         const auto focused = setup_form_.focused_id();
         if (focused == ip_id || focused == port_id) {
             auto& replace = focused == ip_id ? replace_ip_ : replace_port_;
-            if (event.type == CALC_INPUT_EVENT_TEXT) {
+            if (calc::ui::selection_shortcut(event)) {
+                replace = false;
+            } else if (calc::ui::typed_text(event)) {
                 const bool digit = event.codepoint >= '0' && event.codepoint <= '9';
                 if (focused == port_id && !digit) return;
                 if (replace) {

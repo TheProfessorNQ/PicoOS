@@ -18,7 +18,32 @@ struct Roll {
     double total{};
     std::string_view text() const { return command.data(); }
 };
-using Random = bool (*)(void*, std::uint32_t&);
+// Supplies an independent uniform integer in [0, 2^width).
+using Random = bool (*)(void*, unsigned width, unsigned& value);
+enum class SampleResult { ok, unavailable, retry_limit };
+inline SampleResult uniform_index(unsigned choices, Random random, void* context, unsigned& index) {
+    unsigned range = 1, sample = 0;
+    for (unsigned tries = 0; tries < 128; ++tries) {
+        unsigned width = 0;
+        while (range < choices) {
+            range <<= 1;
+            ++width;
+        }
+        unsigned extra{};
+        if (!random || !random(context, width, extra))
+            return SampleResult::unavailable;
+        sample = (sample << width) | extra;
+        if (sample < choices) {
+            index = sample;
+            return SampleResult::ok;
+        }
+        // On rejection the remaining range is still uniform. For example,
+        // D20 codes 20..31 leave twelve possibilities; one more bit gives 24.
+        range -= choices;
+        sample -= choices;
+    }
+    return SampleResult::retry_limit;
+}
 struct Error { const char* message{}; unsigned position{}; explicit operator bool() const { return message != nullptr; } };
 inline char upper(char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
 inline bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -98,14 +123,13 @@ private:
                 face = replay_->dice[roll_.count].face;
                 if (face < 1 || face > sides) { fail("Invalid saved face"); break; }
             } else if (!check_) {
-                const auto threshold = (0U - sides) % sides;
-                bool obtained = false;
-                for (unsigned tries = 0; tries < 128; ++tries) {
-                    std::uint32_t bits{};
-                    if (!random_ || !random_(context_, bits)) { fail("Random source unavailable"); break; }
-                    if (bits >= threshold) { face = bits % sides + 1; obtained = true; break; }
+                unsigned index{};
+                const auto result = uniform_index(sides, random_, context_, index);
+                if (result != SampleResult::ok) {
+                    fail(result == SampleResult::unavailable ? "Random source unavailable" : "Random source retry limit");
+                    break;
                 }
-                if (!obtained && !error_) fail("Random source retry limit");
+                face = index + 1;
             }
             roll_.dice[roll_.count++] = {static_cast<std::uint16_t>(sides), static_cast<std::uint16_t>(face), static_cast<std::uint8_t>(position)};
             v.sum += face;

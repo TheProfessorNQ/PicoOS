@@ -40,12 +40,6 @@ constexpr auto note_style = [] {
     return style;
 }();
 
-bool editing_key(std::uint32_t key) {
-    return key == CALC_KEY_BACKSPACE || key == CALC_KEY_DELETE ||
-           key == CALC_KEY_HOME || key == CALC_KEY_END ||
-           key == CALC_KEY_LEFT || key == CALC_KEY_RIGHT;
-}
-
 constexpr std::int32_t map_x = 8;
 constexpr std::int32_t map_y = 65;
 constexpr std::uint32_t map_width = 304U;
@@ -584,12 +578,11 @@ private:
                     continue;
                 }
             }
-            if (event.type == CALC_INPUT_EVENT_TEXT && form.focused_id() == 1U &&
+            if (calc::ui::typed_text(event) && form.focused_id() == 1U &&
                 name_pristine) {
                 name.clear();
                 name_pristine = false;
-            } else if (event.type == CALC_INPUT_EVENT_KEY_DOWN &&
-                       editing_key(event.key) && form.focused_id() == 1U) {
+            } else if (calc::ui::editing_gesture(event) && form.focused_id() == 1U) {
                 name_pristine = false;
             }
             const calc::ui::EventResult handled = form.handle(event);
@@ -1087,7 +1080,7 @@ private:
             if (result != CALC_OK) return result;
 
             const auto focused = form.focused_id();
-            if (event.type == CALC_INPUT_EVENT_TEXT && event.codepoint >= 0x20U &&
+            if (calc::ui::typed_text(event) && event.codepoint >= 0x20U &&
                 calc::font5x7::supported(event.codepoint)) {
                 if (focused == 1U && replace_name) name.clear();
                 if (focused == 2U && replace_profile) profile.clear();
@@ -1096,8 +1089,7 @@ private:
                 if (focused == 2U) replace_profile = false;
                 if (focused == 3U) replace_projection = false;
                 note = {};
-            } else if (event.type == CALC_INPUT_EVENT_KEY_DOWN &&
-                       editing_key(event.key)) {
+            } else if (calc::ui::editing_gesture(event)) {
                 if (focused == 1U) replace_name = false;
                 if (focused == 2U) replace_profile = false;
                 if (focused == 3U) replace_projection = false;

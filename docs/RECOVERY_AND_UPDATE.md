@@ -1,7 +1,20 @@
 # PicoOS Recovery and Update Guide
 
-Status: host-tested procedure draft. Steps involving the PicoCalc remain
-unverified until the user's hardware arrives.
+## Signed updates for the standard Pico 2 W
+
+The public [PicoOS-Releases repository](https://github.com/TheProfessorNQ/PicoOS-Releases/releases) distributes compiled releases. The source repository stays private. The Calc needs a working network route, a set clock for HTTPS and a writable FAT32 card. Use mainboard power for installation.
+
+**First installation.** Back up the SD card and keep the previously working standard-board UF2. Install the release's **first-install-pico2w.uf2** once using Pico BOOTSEL. Install **system-updater.capp** anywhere under `/apps` with the ordinary USB app transfer or a card reader. For a fresh card, extract **sd-apps.zip** to its root. On an existing card, retain each app's current folder and avoid duplicate copies of the same app ID. The existing `/data` tree contains app settings and documents. Leave it in place. The keyboard controller keeps its existing firmware.
+
+**Subsequent releases.** Open Settings → Update Status → F1. Press Enter to check Stable. F2 selects Preview for a development test. A second Enter downloads the signed, versioned image and its matching apps. Press Escape after the download returns Ready. In Update Status, press Enter and confirm the installation. Leave the SD card installed through the reboot. During recovery the LCD may be dark while the loader reads the card, verifies both components and writes changed sectors. PicoOS launches after the installed OS and app set verify. Matching release apps retain custom paths by ID. New diagnostics go in `/apps/Diagnostics`. Additional personal apps and their data remain on the card.
+
+**Interrupted installation.** Restore power with the same card and signed `/picoos/armed.pup` present. The bootstrap can resume unfinished sectors and app replacements. If the package was removed or the card is unreadable after flashing began, the Pico can enter ROM BOOTSEL. Restore the package at that path on a readable card and cold-start it, or use the known-good first-install UF2 and its matching SD apps. A completed network update cannot replace the bootstrap or its public key. Keep a USB rescue image available.
+
+**Preview 2 hardware acceptance.** On the development Calc use the local sequence-1 seed in `build/ota-hardware-seed/first-install-pico2w.uf2` and the matching System Updater app. It contains the same protected recovery loader as preview 2. Check the Preview channel, download release 2 and confirm installation. In a supervised interruption test, restore power with the same SD card; verify that Update Status shows installed release 2, open an existing app in its original folder and confirm its data. Record this once before promoting Stable.
+
+**Publishing.** Use PowerShell 7 on the signing PC and run `./scripts/build-ota.ps1 -Sequence N -Destination build/release-N` from the source checkout. Choose a fresh, strictly increasing integer and unused output directory. This builds the everyday standard target and apps, signs the package and runs the FAT/flash recovery test. Publish a preview with `./scripts/publish-ota.ps1 -PackageDirectory build/release-N -UpdaterApp build/apps-pico2w/packages/system-updater.capp`. Re-run with `-Promote` after hardware acceptance to update Stable. Use the original signed artifacts on a retry. Git Credential Manager supplies publisher authentication. The non-exportable Windows CNG key is named **PicoOS release signing P256 v1**. A replacement signing identity needs a trusted USB bootstrap on existing devices.
+
+The release format signs the board/layout, increasing sequence, OS size and SHA-256, and app archive size and SHA-256 with ECDSA P-256. Public channel metadata is the signed 152-byte header. The bootstrap authenticates the package again from SD before setting its flash intent record. The OS area, two alternating signed receipts and one intent sector are its only writable flash ranges. Ordinary package validation still applies when an app launches.
 
 ## Recovery principles
 

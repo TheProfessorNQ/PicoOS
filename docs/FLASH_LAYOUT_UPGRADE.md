@@ -14,7 +14,8 @@ User authorization: 2026-11-21. Standard Pico 2 W, 4 MiB flash.
 | Executable OS | 0x000000–0x15FFFF | 1,408 KiB hard limit |
 | Allocation journal | 0x160000–0x16FFFF | 64 KiB |
 | Bluetooth bond banks | 0x170000–0x171FFF | 8 KiB |
-| Reserved | 0x172000–0x17FFFF | 56 KiB |
+| Signed update receipts and pending intent | 0x172000–0x174FFF | 12 KiB |
+| Reserved | 0x175000–0x17FFFF | 44 KiB |
 | Transient app head | 0x180000–0x1FFFFF | 512 KiB |
 | Persistent app units | 0x200000–0x3FFFFF | 2 MiB |
 
@@ -44,3 +45,5 @@ STM32 image/recovery requirements are unchanged by this Pico flash-layout update
 
 No automatic on-device migration or installation has been performed. Published
 everyday outputs and the attached device are not changed by these build edits.
+
+The network-update build places the recovery loader in the first 64 KiB of the existing resident reservation and links PicoOS at 0x10010000. The journal, Bluetooth and application extents keep their original addresses. Use the combined first-install UF2 for USB provisioning.

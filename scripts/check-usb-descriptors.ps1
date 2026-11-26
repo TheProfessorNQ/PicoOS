@@ -6,11 +6,14 @@ $nm=Join-Path $root '.deps/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none
 $symbols=& $nm -S --defined-only (Join-Path $BuildDirectory 'picoos.elf')
 if($LASTEXITCODE){throw 'Cannot read firmware USB symbols.'}
 $binary=[IO.File]::ReadAllBytes((Resolve-Path (Join-Path $BuildDirectory 'picoos.bin')))
+$start=@($symbols | Where-Object { $_ -match '\s__flash_binary_start$' })
+if($start.Count -ne 1){throw 'Cannot locate resident image start.'}
+$flashBase=[Convert]::ToInt64(($start[0].Trim() -split '\s+')[0],16)
 function Read-Descriptor([string]$name) {
     $line=@($symbols | Where-Object {$_ -match "^[0-9a-fA-F]+ [0-9a-fA-F]+ [a-zA-Z] $name$"})
     if($line.Count -ne 1){throw "Missing unique descriptor: $name"}
     $parts=$line[0] -split ' '
-    $offset=[Convert]::ToInt64($parts[0],16)-0x10000000L
+    $offset=[Convert]::ToInt64($parts[0],16)-$flashBase
     $length=[Convert]::ToInt32($parts[1],16)
     if($offset -lt 0 -or $length -lt 2 -or $offset+$length -gt $binary.Length){throw "Invalid descriptor bounds: $name"}
     return ,$binary[$offset..($offset+$length-1)]

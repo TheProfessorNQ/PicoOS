@@ -1,4 +1,5 @@
 #include <calc/network_discovery.hpp>
+#include <calc/bootp.hpp>
 
 #include <algorithm>
 
@@ -37,7 +38,6 @@ bool same_service(const Service& left, const Service& right) {
 
 bool Ipv4Address::valid_unicast() const {
     if (bytes[0] == 0U || bytes[0] == 127U || bytes[0] >= 224U) return false;
-    if (bytes[0] == 169U && bytes[1] == 254U) return false;
     if (bytes == std::array<std::uint8_t, 4>{255U, 255U, 255U, 255U}) return false;
     return true;
 }
@@ -47,8 +47,70 @@ std::string_view Observation::hostname_text() const { return text(hostname); }
 std::string_view Device::hostname_text() const { return text(hostname); }
 
 void Inventory::clear() {
-    devices_ = {};
     count_ = 0U;
+}
+
+CalcResult Inventory::observe_device(Ipv4Address address, const std::array<std::uint8_t,6>& mac,
+                                    std::int64_t when, std::size_t& index) {
+    const bool has_ip = address != Ipv4Address{};
+    const bool has_mac = mac != decltype(Device::mac){};
+    if ((!has_ip && !has_mac) || (has_ip && !address.valid_unicast()) ||
+        (mac[0] & 1U) || when < 0) return CALC_ERROR_INVALID_ARGUMENT;
+
+    std::size_t by_mac = count_, by_ip = count_;
+    for (std::size_t i = 0; i < count_; ++i) {
+        if (has_mac && devices_[i].mac == mac) by_mac = i;
+        if (has_ip && devices_[i].address == address) by_ip = i;
+    }
+    if (by_ip < count_ && has_mac && devices_[by_ip].mac != decltype(Device::mac){} &&
+        devices_[by_ip].mac != mac) {
+        // An address changed owners. Observations from the old owner cannot
+        // describe the new one. Preserve the old device's MAC-only row.
+        if (by_mac == count_ && count_ == maximum_devices) return CALC_ERROR_NO_SPACE;
+        devices_[by_ip].address = {};
+        devices_[by_ip].hostname = {};
+        devices_[by_ip].service_count = 0;
+        by_ip = count_;
+    }
+    if (by_mac < count_ && by_ip < count_ && by_mac != by_ip) {
+        // A service was seen by IP before ARP associated it with a known MAC.
+        devices_[by_ip].mac = mac;
+        devices_[by_ip].boot_request_seen |= devices_[by_mac].boot_request_seen;
+        devices_[by_ip].last_seen_unix_seconds = std::max(devices_[by_ip].last_seen_unix_seconds,
+                                                          devices_[by_mac].last_seen_unix_seconds);
+        std::move(devices_.begin()+by_mac+1,devices_.begin()+count_,devices_.begin()+by_mac);
+        --count_;
+        if (by_ip > by_mac) --by_ip;
+        by_mac = by_ip;
+    }
+    index = by_mac < count_ ? by_mac : by_ip;
+    if (index == count_) {
+        if (count_ == maximum_devices) return CALC_ERROR_NO_SPACE;
+        devices_[count_++] = {};
+    }
+    auto& device = devices_[index];
+    if (has_ip && device.address != address) {
+        device.address = address;
+        device.hostname = {};
+        device.service_count = 0;
+    }
+    if (has_mac) device.mac = mac;
+    device.last_seen_unix_seconds = std::max(device.last_seen_unix_seconds,when);
+    return CALC_OK;
+}
+
+CalcResult Inventory::observe_boot_request(std::span<const std::uint8_t> payload,
+                                          std::uint16_t source_port, std::int64_t when,
+                                          std::size_t& device_index) {
+    bootp::Request request{};
+    if (source_port != 68 || !bootp::parse(payload,request) || request.type == 4 || request.type == 7)
+        return CALC_ERROR_INVALID_ARGUMENT;
+    // Only ciaddr denotes an address already in use. Option 50 is a request.
+    Ipv4Address current{};
+    std::copy_n(request.header.begin()+12,current.bytes.size(),current.bytes.begin());
+    const auto result = observe_device(current,request.mac,when,device_index);
+    if (result == CALC_OK) devices_[device_index].boot_request_seen = true;
+    return result;
 }
 
 CalcResult Inventory::observe(const Observation& observation,
@@ -63,18 +125,10 @@ CalcResult Inventory::observe(const Observation& observation,
         !safe_text(observation.service.instance, true) ||
         observation.observed_unix_seconds < 0) return CALC_ERROR_INVALID_ARGUMENT;
 
-    for (device_index = 0U; device_index < count_; ++device_index)
-        if (devices_[device_index].address == observation.address) break;
-    if (device_index == count_) {
-        if (count_ == maximum_devices) return CALC_ERROR_NO_SPACE;
-        devices_[count_] = {};
-        devices_[count_].address = observation.address;
-        device_index = count_++;
-    }
+    const auto result = observe_device(observation.address,{},observation.observed_unix_seconds,device_index);
+    if (result != CALC_OK) return result;
     Device& device = devices_[device_index];
     if (!observation.hostname_text().empty()) device.hostname = observation.hostname;
-    device.last_seen_unix_seconds = std::max(device.last_seen_unix_seconds,
-                                             observation.observed_unix_seconds);
     for (service_index = 0U; service_index < device.service_count; ++service_index)
         if (same_service(device.services[service_index], observation.service)) break;
     if (service_index == device.service_count) {

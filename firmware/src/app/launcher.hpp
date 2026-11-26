@@ -54,6 +54,11 @@ public:
 
     [[nodiscard]] bool open_root();
     void set_storage_available(bool available) { storage_available_ = available; }
+    void set_shortcut_brightness(std::uint8_t value, bool defer_save);
+    void finish_deferred_brightness_save();
+    void refresh_lcd_setting() {
+        if (showing_settings_ && settings_view_.list_visible()) draw_settings();
+    }
     void set_ethernet_settings(network::IpBackend backend){ethernet_backend_=backend;}
     bool recover_storage(SettingsStore& store, const update::Report& report);
 #if defined(PICOOS_STAGE2_VALIDATION)
@@ -69,6 +74,9 @@ public:
         return network_worker_.stack_free_bytes();
     }
     void draw(const char* status = nullptr);
+#ifdef PICOOS_OTA
+    void finish_update_launch();
+#endif
     void set_bluetooth_host(void* context,bool (*pair)(void*),void (*cancel)(void*)){
         bluetooth_host_context_=context;bluetooth_pair_host_=pair;bluetooth_cancel_host_=cancel;
     }
@@ -140,6 +148,7 @@ private:
     SettingsStore* settings_store_{};
     SettingsViewState settings_view_;
     SettingsSaveState settings_save_;
+    bool brightness_save_deferred_{};
     bool caps_lock_known_{};
     bool caps_lock_enabled_{};
     launcher::Model model_;
@@ -212,6 +221,13 @@ private:
     std::size_t search_length_{};
     DirectorySummary listing_{};
     identity::Audit identity_audit_{};
+#ifdef PICOOS_OTA
+    void refresh_update();
+    bool update_launch_{};
+    uint32_t staged_sequence_{};
+    bool staged_ready_{}, staged_confirm_{};
+    const char* staged_status_{};
+#endif
     update::Report update_report_{};
     bool storage_available_{true};
     wifi::Backend wifi_backend_{};

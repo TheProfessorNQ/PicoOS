@@ -267,7 +267,7 @@ target_link_libraries(calc_plain_text PUBLIC calc::pdf)
 target_compile_features(calc_plain_text PUBLIC cxx_std_20)
 calc_set_project_warnings(calc_plain_text)
 
-add_library(calc_print_renderer STATIC src/print_renderer.cpp)
+add_library(calc_print_renderer STATIC src/print_renderer.cpp src/pwg_raster.cpp src/ipp_job.cpp)
 add_library(calc::print_renderer ALIAS calc_print_renderer)
 target_link_libraries(calc_print_renderer PUBLIC
     calc::printer calc::pdf calc::postscript calc::pcl5 calc::plain_text)

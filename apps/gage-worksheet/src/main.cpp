@@ -34,12 +34,6 @@ constexpr auto note_style = [] {
     return style;
 }();
 
-bool editing_key(std::uint32_t key) {
-    return key == CALC_KEY_BACKSPACE || key == CALC_KEY_DELETE ||
-           key == CALC_KEY_HOME || key == CALC_KEY_END ||
-           key == CALC_KEY_LEFT || key == CALC_KEY_RIGHT;
-}
-
 std::array<std::uint8_t, maximum_database_size> database_bytes{};
 std::array<char, maximum_csv_size> csv_bytes{};
 volatile std::uint32_t initialized_data_anchor{0x47575331U};
@@ -364,12 +358,11 @@ private:
             if (result != CALC_OK) return false;
             if (event.type == CALC_INPUT_EVENT_KEY_DOWN &&
                 event.key == CALC_KEY_FUNCTION_10) return false;
-            if (event.type == CALC_INPUT_EVENT_TEXT && form.focused_id() == 1U &&
+            if (calc::ui::typed_text(event) && form.focused_id() == 1U &&
                 name_pristine) {
                 name.clear();
                 name_pristine = false;
-            } else if (event.type == CALC_INPUT_EVENT_KEY_DOWN &&
-                       editing_key(event.key) && form.focused_id() == 1U) {
+            } else if (calc::ui::editing_gesture(event) && form.focused_id() == 1U) {
                 name_pristine = false;
             }
             const calc::ui::EventResult handled = form.handle(event);
@@ -696,12 +689,11 @@ private:
             }
 
             const std::uint16_t focused = form.focused_id();
-            if (event.type == CALC_INPUT_EVENT_TEXT && focused < pristine.size() &&
+            if (calc::ui::typed_text(event) && focused < pristine.size() &&
                 pristine[focused] && focused != 2U && focused != 3U && focused != 9U) {
                 clear_focused_field(focused);
                 pristine[focused] = false;
-            } else if (event.type == CALC_INPUT_EVENT_KEY_DOWN &&
-                       editing_key(event.key) && focused < pristine.size()) {
+            } else if (calc::ui::editing_gesture(event) && focused < pristine.size()) {
                 pristine[focused] = false;
             }
 
@@ -1019,9 +1011,9 @@ private:
             calc::ui::TextBox<31U>& actual_box = selected_actual_box();
 
             if (editing) {
-                if (event.type == CALC_INPUT_EVENT_KEY_DOWN && editing_key(event.key))
+                if (calc::ui::editing_gesture(event))
                     replace_on_type = false;
-                if (event.type == CALC_INPUT_EVENT_TEXT && replace_on_type) {
+                if (calc::ui::typed_text(event) && replace_on_type) {
                     actual_box.clear();
                     replace_on_type = false;
                 }
@@ -1054,7 +1046,7 @@ private:
                         refresh_actual_boxes();
                     }
                 }
-            } else if (event.type == CALC_INPUT_EVENT_TEXT && !action_focus) {
+            } else if (calc::ui::typed_text(event) && !action_focus) {
                 editing = true;
                 actual_box.set_focused(true);
                 actual_box.clear();

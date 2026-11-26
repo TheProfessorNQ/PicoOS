@@ -1,5 +1,20 @@
 # Radio demand and idle policy
 
+Launch-time demand is opt-in through the package manifest. During normal launch
+the loader begins preparing the interface from the catalog header before package
+verification and placement, and reconciles it with the validated package before
+entry. Restricted test fixtures start only after admission. With automatic TCP
+routing, a ready, linked W5500 takes priority; otherwise the loader requests
+Wi-Fi association. Wi-Fi-only skips the wired probe and Ethernet-only keeps
+Wi-Fi asleep unless some other owner needs it. Explicit Ethernet demand advances
+the configured port's existing DHCP work or checks its static link. It never
+resets the module, takes GPIO ownership, or invents an address.
+
+Launch demand holds a Wi-Fi lease or requests Bluetooth controller power while
+the app is open. Bluetooth enable and standby preferences still apply. Apps
+choose when to open sockets, listen for BOOTP, discover peers, advertise, or
+pair. Exit and failed launch release their demand through the normal idle policy.
+
 2026-11-24 standby override: a short-Power suspend temporarily inhibits Wi-Fi
 station/NTP and Bluetooth demand even when a paused app retains service leases.
 The active network worker finishes before socket cleanup. TCP/SMB connections

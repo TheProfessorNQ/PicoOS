@@ -484,6 +484,70 @@ CalcResult Device::receive_dhcp(std::span<std::uint8_t> bytes,std::size_t& recei
     return result==CALC_OK && !accept?static_cast<CalcResult>(CALC_ERROR_WOULD_BLOCK):result;
 }
 
+CalcResult Device::open_neighbors() {
+    constexpr auto block = socket_register_block(0);
+    SocketStatus state{};
+    auto r = socket_status(0,state);
+    if (r != CALC_OK) return r;
+    if (state != SocketStatus::closed) return CALC_ERROR_RESOURCE_BUSY;
+    r = write_u8(block,socket_mode_register,0x84); // MACRAW with local/broadcast filtering.
+    if (r == CALC_OK) r = clear_socket_interrupts(0,all_socket_interrupts);
+    if (r == CALC_OK) r = command(0,command_open);
+    if (r == CALC_OK) r = socket_status(0,state);
+    if (r == CALC_OK && static_cast<unsigned>(state) != 0x42) return CALC_ERROR_IO;
+    return r;
+}
+
+CalcResult Device::request_neighbor(const NetworkConfiguration& local, const std::uint8_t address[4]) {
+    bool host_bits = false, broadcast = true;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto mask = local.subnet_mask[i];
+        if (((address[i]^local.ipv4_address[i]) & mask) != 0) return CALC_ERROR_INVALID_ARGUMENT;
+        host_bits |= (address[i] & ~mask) != 0;
+        broadcast &= (address[i] | mask) == 255;
+    }
+    if (!host_bits || broadcast || address[0] == 0 || address[0] == 127 || address[0] >= 224 ||
+        std::equal(address,address+4,local.ipv4_address.begin())) return CALC_ERROR_INVALID_ARGUMENT;
+    // Ethernet II, ARP for IPv4, request. Pad to the minimum Ethernet frame size before FCS.
+    std::array<std::uint8_t,60> frame{};
+    std::fill_n(frame.begin(),6,std::uint8_t{0xff});
+    std::copy_n(local.mac_address.begin(),6,frame.begin()+6);
+    frame[12]=8; frame[13]=6; frame[15]=1; frame[16]=8; frame[18]=6; frame[19]=4; frame[21]=1;
+    std::copy_n(local.mac_address.begin(),6,frame.begin()+22);
+    std::copy_n(local.ipv4_address.begin(),4,frame.begin()+28);
+    std::copy_n(address,4,frame.begin()+38);
+    return write_socket(0,frame);
+}
+
+CalcResult Device::read_neighbor(std::uint8_t address[4], std::uint8_t mac[6]) {
+    constexpr auto block = socket_register_block(0);
+    std::uint16_t available{}, pointer{};
+    auto r = socket_rx_available(0,available);
+    if (r != CALC_OK || available < 2) return r == CALC_OK ? static_cast<CalcResult>(CALC_ERROR_WOULD_BLOCK) : r;
+    std::array<std::uint8_t,44> frame{}; // W5500 length prefix + Ethernet header + ARP
+    r = read_u16(block,socket_receive_read_pointer_register,pointer);
+    if (r == CALC_OK) r = transfer_memory(socket_receive_block(0),pointer,std::span(frame).first(2),{});
+    if (r != CALC_OK) return r;
+    const auto length = static_cast<unsigned>((frame[0]<<8)|frame[1]);
+    if (length < 16 || length > 1524) return CALC_ERROR_IO;
+    if (available < length) return CALC_ERROR_WOULD_BLOCK;
+    if (length >= frame.size())
+        r = transfer_memory(socket_receive_block(0),static_cast<std::uint16_t>(pointer+2),
+                            std::span(frame).subspan(2),{});
+    if (r == CALC_OK) r = write_u16(block,socket_receive_read_pointer_register,static_cast<std::uint16_t>(pointer+length));
+    if (r == CALC_OK) r = command(0,command_receive);
+    if (r != CALC_OK) return r;
+    constexpr std::array<std::uint8_t,9> arp{8,6,0,1,8,0,6,4,0};
+    if (length < frame.size() || !std::equal(arp.begin(),arp.end(),frame.begin()+14) ||
+        (frame[23]!=1 && frame[23]!=2) || (frame[24]&1) ||
+        !std::equal(frame.begin()+8,frame.begin()+14,frame.begin()+24) ||
+        std::all_of(frame.begin()+24,frame.begin()+30,[](auto b){ return b==0; }))
+        return CALC_ERROR_NOT_FOUND; // Consumed an unrelated frame.
+    std::copy_n(frame.begin()+24,6,mac);
+    std::copy_n(frame.begin()+30,4,address);
+    return CALC_OK;
+}
+
 CalcResult Device::open_udp(std::uint8_t socket, std::uint16_t port) {
     if(socket!=6 || port==0 || port==68) return CALC_ERROR_INVALID_ARGUMENT;
     auto r=close_socket(socket,false);app_udp_send_pending_=false;

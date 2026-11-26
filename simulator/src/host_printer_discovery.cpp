@@ -444,10 +444,11 @@ std::optional<std::size_t> content_length(const std::string_view header) {
 
 bool query_ipp_capabilities(
     const std::span<const WifiInterface> interfaces,
-    const calc::print::mdns_discovery::Candidate& candidate,
+    calc::print::mdns_discovery::Candidate& candidate,
     calc::ipp::Capabilities& capabilities) {
     std::vector<std::string> paths;
-    const std::string_view advertised(candidate.ipp_resource.data());
+    if (!candidate.profile.ipp_port) return false;
+    const auto advertised = candidate.profile.ipp_path();
     if (!advertised.empty())
         paths.emplace_back(advertised.front() == '/' ? std::string(advertised)
                                                      : "/" + std::string(advertised));
@@ -460,15 +461,15 @@ bool query_ipp_capabilities(
     const std::string host(candidate.profile.host_text());
     for (const std::string& path : paths) {
         SocketGuard socket_guard;
-        if (!connect_bound(interfaces, candidate.address, 631U, socket_guard))
+        if (!connect_bound(interfaces, candidate.address, candidate.profile.ipp_port, socket_guard))
             return false;
-        const std::string uri = "ipp://" + host + path;
+        const std::string uri = "ipp://" + host + ":" + std::to_string(candidate.profile.ipp_port) + path;
         std::array<std::uint8_t, calc::ipp::maximum_request_bytes> ipp_request{};
         std::size_t ipp_size{};
         if (calc::ipp::build_get_printer_attributes(uri, ipp_request, ipp_size) != CALC_OK)
             return false;
         const std::string http_header =
-            "POST " + path + " HTTP/1.1\r\nHost: " + host +
+            "POST " + path + " HTTP/1.1\r\nHost: " + host + ":" + std::to_string(candidate.profile.ipp_port) +
             "\r\nContent-Type: application/ipp\r\nContent-Length: " +
             std::to_string(ipp_size) + "\r\nConnection: close\r\n\r\n";
         if (!send_all(socket_guard.value, http_header.data(), http_header.size()) ||
@@ -511,26 +512,9 @@ bool query_ipp_capabilities(
             break;
         }
         if (received == 0U) continue;
-        constexpr std::array<std::uint8_t, 4U> separator{'\r', '\n', '\r', '\n'};
-        const auto header_end = std::search(
-            response.begin(), response.begin() + static_cast<std::ptrdiff_t>(received),
-            separator.begin(), separator.end());
-        if (header_end == response.begin() + static_cast<std::ptrdiff_t>(received)) continue;
-        const std::size_t header_size =
-            static_cast<std::size_t>(header_end - response.begin()) + separator.size();
-        const std::string_view header(
-            reinterpret_cast<const char*>(response.data()), header_size);
-        const std::size_t first_line_end = header.find("\r\n");
-        if (first_line_end == std::string_view::npos ||
-            header.substr(0U, first_line_end).find(" 200 ") == std::string_view::npos)
-            continue;
-        const std::size_t body_size = known_body_size.has_value()
-            ? std::min(*known_body_size, received - header_size)
-            : received - header_size;
-        if (calc::ipp::parse_get_printer_attributes(
-                std::span<const std::uint8_t>(response.data() + header_size,
-                                              body_size),
-                capabilities) == calc::ipp::ParseError::none) return true;
+        if (calc::ipp::parse_http_attributes(std::span(response).first(received), capabilities) ==
+            calc::ipp::ParseError::none)
+            return candidate.profile.set_ipp_endpoint(candidate.profile.ipp_port, path);
     }
     return false;
 }
@@ -547,6 +531,8 @@ void apply_capabilities(calc::print::Profile& profile,
     replace_text(profile.display_name, capabilities.display_name);
     replace_text(profile.model, capabilities.model);
     profile.languages |= capabilities.languages;
+    profile.pwg_dpi = capabilities.pwg_dpi;
+    profile.pwg_gray = capabilities.pwg_gray;
     profile.paper_sizes |= capabilities.paper_sizes;
     profile.features |= capabilities.features;
     if (capabilities.resolution_dpi != 0U)
@@ -619,8 +605,8 @@ CalcResult HostPrinterDiscovery::scan(calc::print::Manager& manager,
     bool unicast_reply{};
     if (!configure_multicast_socket(discovery_socket, interfaces, unicast_reply))
         return CALC_ERROR_IO;
-    constexpr std::array<std::string_view, 3U> services{
-        "_pdl-datastream._tcp.local", "_ipp._tcp.local", "_ipps._tcp.local"};
+    constexpr std::array<std::string_view, 4U> services{
+        "_pdl-datastream._tcp.local", "_ipp._tcp.local", "_ipps._tcp.local", "_canon-chmp._tcp.local"};
     if (!send_query(discovery_socket.value, interfaces, services, 12U, unicast_reply))
         return CALC_ERROR_IO;
 
@@ -663,7 +649,6 @@ CalcResult HostPrinterDiscovery::scan(calc::print::Manager& manager,
     for (std::size_t index = 0U; index < candidate_count; ++index) {
         if (!raw_open[index]) {
             ++stats.raw_probe_failures;
-            continue;
         }
         ++stats.ipp_queries;
         calc::ipp::Capabilities capabilities{};
@@ -676,7 +661,8 @@ CalcResult HostPrinterDiscovery::scan(calc::print::Manager& manager,
             candidates[index].profile.languages |= interpreter_languages;
             candidates[index].profile.evidence |= calc::print::evidence_snmp;
         }
-        candidates[index].profile.evidence |= calc::print::evidence_raw_port;
+        if (raw_open[index]) candidates[index].profile.evidence |= calc::print::evidence_raw_port;
+        else candidates[index].profile.languages &= calc::print::language_bit(calc::print::Language::pwg_raster);
         candidates[index].profile.last_seen_unix_seconds = now < 0 ? 0 : now;
         if (!calc::print::valid(candidates[index].profile)) continue;
         std::size_t profile_index{};
@@ -685,7 +671,7 @@ CalcResult HostPrinterDiscovery::scan(calc::print::Manager& manager,
         else if (merge_result == CALC_OK) merge_result = merged;
     }
     if (merge_result != CALC_OK) return merge_result;
-    if (!manager.catalog().has_default && manager.catalog().count == 1U)
+    if (!manager.catalog().has_default && manager.catalog().count == 1U && manager.catalog().profiles[0].languages)
         return manager.make_default(0U);
     return CALC_OK;
 }

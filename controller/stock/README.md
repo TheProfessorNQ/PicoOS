@@ -1,6 +1,8 @@
 # Stock-derived PicoOS controller
 
-The November 25 application identity is `0x53540112`. In standby the controller
+The battery-report candidate is `0x53540113`. Its read-only register and validation
+rules are documented in [Hardware](../../docs/HARDWARE.md). The installed November 25
+standby build is `0x53540112`. In standby the controller
 parks keyboard matrix scanning and disables the speaker amplifiers while it
 continues to service the power button, PMU, RTC and I2C.
 [Standby details](../../docs/SUSPEND_SERVICE.md)

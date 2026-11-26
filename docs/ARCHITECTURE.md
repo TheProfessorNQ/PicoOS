@@ -468,6 +468,12 @@ launcher; constructing the resident service alone does not activate it for an
 app. Host session tests cover ordering, partial failures and repeated cleanup;
 physical resource/file acceptance is recorded separately in the storage proof.
 
+The launcher and app runner share an exclusive lease on the reserved app SRAM.
+A foreground app holds the lease through standby and cleanup. If cleanup fails,
+only the runner may reclaim the arena to finish cleanup. Settings printer
+discovery borrows the idle arena for its packet and record buffers, detaches
+network callbacks and clears the scratch bytes before returning it.
+
 ## Compatibility principle
 
 Application source and the public ABI must not depend on whether executable code
@@ -520,3 +526,7 @@ explicit saved-host selection is required before any keyboard/mouse reports.
 This path is currently in the Bluetooth lab, not a public app ABI. No application
 or flash-storage format changes are made by this batch.
 
+
+### Standard-board network updates
+
+A user-launched native System Updater handles TLS and SD staging. The resident shell confirms installation. A separate 64 KiB first-stage reservation authenticates the release, programs the resident image, installs its coordinated packages and commits the signed flash receipt. The firmware trust key changes through USB provisioning. See [Recovery and Update](RECOVERY_AND_UPDATE.md).

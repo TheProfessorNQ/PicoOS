@@ -146,7 +146,14 @@ function(picoos_add_conformance_app key source icon)
         SUFFIX ".elf"
         LINK_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/picoos-app-v0.ld"
     )
-    if(key STREQUAL "ssh-terminal")
+    if(key STREQUAL "system-updater")
+        include(../../cmake/UpdaterTls.cmake)
+        picoos_link_updater(${target})
+        target_sources(${target} PRIVATE ../ssh-terminal/src/device_runtime.c)
+        target_link_libraries(${target} PRIVATE c_nano gcc)
+        set(sram_arg "-")
+        set(sram_dependency "")
+    elseif(key STREQUAL "ssh-terminal")
         target_sources(${target} PRIVATE ../ssh-terminal/src/device_runtime.c
             ../../firmware/src/lab/ssh_socket_stubs.c)
         target_include_directories(${target} PRIVATE ../../firmware/src/third_party/libssh2)
@@ -193,6 +200,11 @@ function(picoos_add_conformance_app key source icon)
         # both SRAM and relocatable XIP alternatives within the existing ABI.
         target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-Os>)
         target_compile_options(${sram_target} PRIVATE $<$<CONFIG:Release>:-Os>)
+    endif()
+    if(key STREQUAL "network-scanner")
+        foreach(scanner_target IN ITEMS ${target} ${sram_target})
+            target_sources(${scanner_target} PRIVATE ../../sdk/src/network_discovery.cpp)
+        endforeach()
     endif()
     set(package "${PICOOS_PACKAGE_DIR}/${key}.capp")
     file(GLOB_RECURSE app_resources CONFIGURE_DEPENDS

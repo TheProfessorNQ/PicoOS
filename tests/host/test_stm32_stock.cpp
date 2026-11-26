@@ -31,6 +31,19 @@ PicoOsStm32Frame request(StockExtension& stock, std::uint8_t command,
 
 int main() {
     using namespace picoos::stm32;
+    battery::Gauge gauge;
+    require(gauge.sample(false, true, 0, 0) == battery::absent, "USB with battery removed");
+    require(gauge.sample(true, true, 1, 4100) == battery::unavailable, "near-full pack reporting 1%");
+    require(gauge.sample(true, true, 1, 4100) == battery::unavailable, "persistent contradictory gauge");
+    require(gauge.sample(true, true, 95, 0) == battery::settling, "first plausible estimate");
+    require(gauge.sample(true, true, 95, 0) == (95 | 0x80), "confirmed estimate and charging");
+    require(gauge.sample(true, false, 96, 0) == 96, "charge completion without charging flag");
+    require(gauge.sample(true, false, 0, 3400) == battery::settling, "abrupt change needs confirmation");
+    require(gauge.sample(true, false, 0, 3400) == 0, "confirmed empty is distinct from absent");
+    require(gauge.sample(true, false, 0, 0) == battery::unavailable, "failed corroborating ADC read");
+    require(gauge.sample(true, true, 255, 0) == battery::unavailable, "invalid gauge register");
+    require(gauge.sample(true, false, 1, 3400) == battery::settling, "recovery after invalid gauge");
+    require(gauge.sample(true, false, 1, 3400) == 1, "real low battery is reportable");
     const std::array<std::uint8_t, 3> off{0x8e, 6, 0};
     require(classify_stock_request(off.data(), 1, false) == StockRequestKind::invalid, "missing write value rejected");
     require(classify_stock_request(off.data(), 2, false) == StockRequestKind::legacy, "well-formed stock command retained");
@@ -46,6 +59,19 @@ int main() {
     require(classify_stock_request(&magic, 1, false) == StockRequestKind::extended, "truncated extension never dispatches as stock");
 
     StockExtension stock;
+    {
+        StockExtension board;
+        require(!board.host_handles_battery_key(),"legacy battery key at startup");
+        PicoOsStm32Frame sync{};
+        sync.command=PICOOS_STM32_COMMAND_SESSION_SYNC;
+        sync.payload_size=4; sync.payload[0]=1;
+        std::array<std::uint8_t,32> bytes{}; std::size_t size{};
+        require(picoos_stm32_frame_encode(&sync,bytes.data(),bytes.size(),&size)==PICOOS_STM32_CODEC_OK,"encode input session");
+        board.receive(bytes.data(),size,1000);
+        require(board.host_handles_battery_key(),"extended session owns battery shortcut");
+        board.note_legacy_fifo_read();
+        require(!board.host_handles_battery_key(),"legacy FIFO consumer gets stock indicator back");
+    }
     stock.sample_key(0, true); stock.finish_scan(0);
     stock.sample_key(0, false); stock.finish_scan(10);
     stock.finish_scan(35); require(stock.keyboard().size() == 0, "bounce suppressed");

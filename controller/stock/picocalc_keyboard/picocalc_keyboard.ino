@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <PicoOSSTM32.h>
+#include <picoos/stm32/battery_gauge.hpp>
 
 #include <Wire.h>
 
@@ -114,6 +115,38 @@ uint8_t bus_recovery_snapshot[32] = {'D','I',1};
 uint32_t bus_recovery_count;
 // Read-only register 0x12. PMU reads run in the main loop, never the I2C ISR.
 static volatile uint8_t standby_battery_only;
+namespace battery = picoos::stm32::battery;
+static battery::Gauge display_gauge;
+static volatile uint8_t battery_report = battery::settling;
+static bool battery_sample_due = true;
+static uint32_t last_battery_sample;
+
+void invalidate_battery_report() {
+  battery_report = display_gauge.reset(battery::settling);
+  battery_sample_due = true;
+}
+
+void poll_battery_report() {
+  const uint32_t now = millis();
+  if (!battery_sample_due && now - last_battery_sample < 5000U) return;
+  last_battery_sample = now;
+  battery_sample_due = false;
+  uint8_t status[2]{};
+  if (pmu_online != 1 || PMU.readRegister(XPOWERS_AXP2101_STATUS1, status, sizeof(status)) != 0) {
+    battery_report = display_gauge.reset(battery::unavailable);
+    return;
+  }
+  const bool present = (status[0] & 0x08) != 0;
+  const bool charging = (status[1] >> 5) == 1;
+  const int percent = present ? PMU.readRegister(XPOWERS_AXP2101_BAT_PERCENT_DATA) : -1;
+  int millivolts = 0;
+  if (percent == 0 || percent == 1) {
+    uint8_t adc[2]{};
+    if (PMU.readRegister(XPOWERS_AXP2101_ADC_DATA_RELUST0, adc, sizeof(adc)) == 0)
+      millivolts = ((adc[0] & 0x1f) << 8) | adc[1];
+  }
+  battery_report = display_gauge.sample(present, charging, percent, millivolts);
+}
 
 void receiveEvent(int howMany) {
   (void)howMany;
@@ -150,6 +183,12 @@ void receiveEvent(int howMany) {
   write_buffer_len = 2;
   
   switch (reg) {
+    case battery::report_register:
+      if (!is_write) {
+        write_buffer[0] = reg;
+        write_buffer[1] = battery_report;
+      }
+      break;
     case 0x12:
       if (!is_write) {
         write_buffer[0] = reg;
@@ -173,6 +212,7 @@ void receiveEvent(int howMany) {
       write_buffer[1] = BIOSVERSION;
     } break;  
     case REG_ID_FIF: {
+      picoos_note_legacy_fifo_read();
       const struct fifo_item item = fifo_dequeue();
       write_buffer[0] = (uint8_t)item.state;
       write_buffer[1] = (uint8_t)item.key;
@@ -299,9 +339,6 @@ void printPMU() {
     Serial1.println("not chargin");
   }
 
-  Serial1.print("getBattVoltage:");
-  Serial1.print(PMU.getBattVoltage());
-  Serial1.println("mV");
   Serial1.print("getVbusVoltage:");
   Serial1.print(PMU.getVbusVoltage());
   Serial1.println("mV");
@@ -366,6 +403,7 @@ void check_pmu_int() {
 
     // Get PMU Interrupt Status Register
     uint32_t status = PMU.getIrqStatus();
+    if (PMU.isBatInsertIrq() || PMU.isBatRemoveIrq() || PMU.isGaugeWdtTimeoutIrq()) invalidate_battery_report();
     Serial1.print("STATUS => HEX:");
     Serial1.print(status, HEX);
     Serial1.print(" BIN:");
@@ -713,6 +751,7 @@ void loop() {
           picoos_battery_only(status);
     }
   } else {
+    poll_battery_report();
     keyboard_process();
     check_hp_det();
   }

@@ -265,7 +265,7 @@ PackageValidationResult validate_package_stream(const PackageSource source,
         read_u16(header, 4U) != 0U || (!xip_only && !hybrid) ||
         read_u32(header, 8U) != CALC_CAPP_HEADER_SIZE_V0 ||
         read_u32(header, 12U) != source.size ||
-        read_u32(header, 16U) != CALC_CAPP_FLAG_EXECUTABLE ||
+        !calc_capp_valid_flags(read_u32(header, 16U)) ||
         read_u32(header, 100U) != CALC_CAPP_TARGET_PICOOS_RP2350_ARM_S ||
         (xip_only ? !all_zero(std::span<const std::uint8_t>(header).subspan(108U, 20U))
                 : resource_package
@@ -277,6 +277,7 @@ PackageValidationResult validate_package_stream(const PackageSource source,
     PackageValidationResult result{};
     auto& package = result.package;
     package.format_minor = format_minor;
+    package.startup_flags = read_u32(header, 16U) & ~static_cast<std::uint32_t>(CALC_CAPP_FLAG_EXECUTABLE);
     package.execution_model = execution_model;
     package.file_size = source.size;
     package.abi_minimum = read_u32(header, 20U);

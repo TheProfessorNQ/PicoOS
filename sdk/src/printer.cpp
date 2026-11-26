@@ -3,6 +3,7 @@
 #include <calc/font5x7.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace calc::print {
@@ -16,7 +17,7 @@ constexpr std::size_t records_end = header_size + maximum_profiles * record_size
 constexpr std::uint32_t known_languages = language_bit(Language::pdf) |
                                           language_bit(Language::postscript) |
                                           language_bit(Language::pcl5e) |
-                                          language_bit(Language::plain_text);
+                                          language_bit(Language::plain_text) | language_bit(Language::pwg_raster);
 constexpr std::uint32_t known_papers = paper_letter | paper_legal | paper_a4;
 constexpr std::uint32_t known_features = feature_color | feature_duplex;
 constexpr std::uint32_t known_evidence = evidence_mdns | evidence_raw_port | evidence_ipp |
@@ -66,7 +67,7 @@ bool safe_id(const std::string_view value) {
 bool valid_language(const Language language) {
     return language == Language::automatic || language == Language::pdf ||
            language == Language::postscript || language == Language::pcl5e ||
-           language == Language::plain_text;
+           language == Language::plain_text || language == Language::pwg_raster;
 }
 
 void u16(const std::span<std::uint8_t> out, const std::size_t offset,
@@ -148,13 +149,45 @@ std::string_view Profile::label_text() const {
     return model_text();
 }
 
+std::string_view Profile::ipp_path() const {
+    if (ipp_port == 0) return {};
+    const auto begin = host_text().size() + 1;
+    if (begin >= host.size()) return {};
+    const auto first = host.begin() + static_cast<std::ptrdiff_t>(begin);
+    const auto end = std::find(first, host.end(), '\0');
+    if (end == host.end()) return {};
+    return {&*first, static_cast<std::size_t>(end - first)};
+}
+
+bool Profile::set_ipp_endpoint(std::uint16_t service_port, std::string_view path) {
+    if (!service_port || path.empty() || path.front() != '/' ||
+        !std::all_of(path.begin(), path.end(), [](unsigned char c) {
+            return c > 0x20 && c < 0x7f && c != '#';
+        })) return false;
+    const auto offset = host_text().size() + 1;
+    if (offset >= host.size() || path.size() >= host.size() - offset) return false;
+    if (path.data() != host.data() + offset)
+        std::memmove(host.data() + offset, path.data(), path.size());
+    std::fill(host.begin() + static_cast<std::ptrdiff_t>(offset + path.size()), host.end(), '\0');
+    ipp_port = service_port;
+    return true;
+}
+
 bool valid(const Profile& profile) {
     if (!terminated(profile.id) || !terminated(profile.display_name) ||
         !terminated(profile.host) || !terminated(profile.model)) return false;
     if (!safe_id(profile.id_text()) || !safe_utf8_text(profile.name_text(), false) ||
         profile.host_text().empty() || !safe_ascii(profile.host_text()) ||
         !safe_utf8_text(profile.model_text(), true)) return false;
-    if (profile.port != raw_tcp_port || profile.languages == 0U ||
+    if (profile.ipp_port && profile.host_text().find_first_not_of(
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-") != std::string_view::npos)
+        return false;
+    if (profile.port != raw_tcp_port || (profile.languages == 0U && !(profile.evidence & evidence_mdns)) ||
+        (profile.ipp_port && (profile.ipp_path().empty() || profile.ipp_path().front() != '/' ||
+         !std::all_of(profile.ipp_path().begin(), profile.ipp_path().end(), [](unsigned char c) {
+             return c > 0x20 && c < 0x7f && c != '#';
+         }))) ||
+        ((profile.languages & language_bit(Language::pwg_raster)) && (!profile.ipp_port || profile.pwg_dpi < 72 || profile.pwg_dpi > 1200)) ||
         (profile.languages & ~known_languages) != 0U ||
         (profile.paper_sizes & ~known_papers) != 0U ||
         (profile.features & ~known_features) != 0U ||
@@ -176,7 +209,7 @@ Language effective_language(const Profile& profile) {
     if (profile.preferred_language != Language::automatic)
         return profile.preferred_language;
     constexpr std::array order{Language::pdf, Language::postscript,
-                               Language::pcl5e, Language::plain_text};
+                               Language::pwg_raster, Language::pcl5e, Language::plain_text};
     for (const Language candidate : order)
         if ((profile.languages & language_bit(candidate)) != 0U) return candidate;
     return Language::automatic;
@@ -213,6 +246,7 @@ CalcResult merge_discovery(Catalog& catalog, const Profile& observation, std::si
         (stored.paper_sizes & saved_paper) != 0U) {
         stored.default_paper = saved_paper;
     }
+    if (!stored.languages && catalog.has_default && catalog.default_index == index) catalog.has_default = false;
     ++catalog.sequence;
     return CALC_OK;
 }
@@ -220,6 +254,7 @@ CalcResult merge_discovery(Catalog& catalog, const Profile& observation, std::si
 CalcResult set_default(Catalog& catalog, const std::size_t index) {
     if (index >= catalog.count || catalog.count > maximum_profiles)
         return CALC_ERROR_INVALID_ARGUMENT;
+    if (!catalog.profiles[index].languages) return CALC_ERROR_UNSUPPORTED;
     catalog.default_index = index;
     catalog.has_default = true;
     ++catalog.sequence;
@@ -266,7 +301,17 @@ bool encode_into(const Catalog& catalog, const std::span<std::uint8_t> bytes) {
         write_text(bytes, base + 48U, profile.id);
         write_text(bytes, base + 81U, profile.display_name);
         write_text(bytes, base + 146U, profile.host);
+        if (profile.ipp_port) {
+            u16(bytes, base + 38U, profile.ipp_port);
+            const auto queue = profile.ipp_path();
+            std::copy(queue.begin(), queue.end(), bytes.begin() +
+                static_cast<std::ptrdiff_t>(base + 147U + profile.host_text().size()));
+        }
         write_text(bytes, base + 400U, profile.model);
+        if (profile.languages & language_bit(Language::pwg_raster)) {
+            u16(bytes, base + 466U, profile.pwg_dpi);
+            bytes[base + 468U] = profile.pwg_gray ? 1 : 0;
+        }
     }
     u32(bytes, 12U, crc(bytes));
     return true;
@@ -294,8 +339,9 @@ CatalogError decode(const std::span<const std::uint8_t> bytes, Catalog& catalog)
     for (std::size_t index = 0U; index < count; ++index) {
         const std::size_t base = header_size + index * record_size;
         if (read16(bytes, base) != format_version || read16(bytes, base + 2U) != record_size ||
-            read16(bytes, base + 38U) != 0U ||
-            !std::all_of(bytes.begin() + static_cast<std::ptrdiff_t>(base + 465U),
+
+            bytes[base + 465U] != 0 || bytes[base + 468U] > 1 ||
+            !std::all_of(bytes.begin() + static_cast<std::ptrdiff_t>(base + 469U),
                          bytes.begin() + static_cast<std::ptrdiff_t>(base + record_size),
                          [](const std::uint8_t value) { return value == 0U; }))
             return CatalogError::reserved;
@@ -310,9 +356,19 @@ CatalogError decode(const std::span<const std::uint8_t> bytes, Catalog& catalog)
         profile.resolution_dpi = read32(bytes, base + 32U);
         profile.port = read16(bytes, base + 36U);
         profile.last_seen_unix_seconds = static_cast<std::int64_t>(read64(bytes, base + 40U));
+        profile.pwg_dpi = read16(bytes, base + 466U);
+        profile.pwg_gray = bytes[base + 468U] != 0;
+        profile.ipp_port = read16(bytes, base + 38U);
+        if (profile.ipp_port) {
+            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(base + 146U),
+                        profile.host.size(), profile.host.begin());
+            const auto end = profile.host_text().size() + 1 + profile.ipp_path().size();
+            if (end >= profile.host.size() || !std::all_of(profile.host.begin() +
+                static_cast<std::ptrdiff_t>(end), profile.host.end(), [](char c) { return c == '\0'; }))
+                return CatalogError::value;
+        } else if (!read_text(bytes, base + 146U, profile.host)) return CatalogError::value;
         if (!read_text(bytes, base + 48U, profile.id) ||
             !read_text(bytes, base + 81U, profile.display_name) ||
-            !read_text(bytes, base + 146U, profile.host) ||
             !read_text(bytes, base + 400U, profile.model)) return CatalogError::value;
         if (!valid(profile)) return CatalogError::value;
     }

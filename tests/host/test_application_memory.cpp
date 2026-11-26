@@ -1,4 +1,5 @@
 #include "fixture_writer.hpp"
+#include "../../firmware/src/hal/application_ram.hpp"
 
 #include <calc/api.h>
 #include <calc/application_memory.hpp>
@@ -57,6 +58,29 @@ bool expect(const bool condition, const std::string_view message) {
 
 int main() {
     bool passed = true;
+    using Lease = calc::hal::ApplicationRamLease;
+    {
+        Lease app(Lease::Use::application);
+        Lease scan(Lease::Use::launcher);
+        passed &= expect(app && !scan, "live or suspended application excludes printer scratch");
+        app.cleanup_pending(true);
+    }
+    {
+        Lease scan(Lease::Use::launcher);
+        Lease retry(Lease::Use::application);
+        passed &= expect(!scan && retry, "only app cleanup can reclaim a pending arena");
+        retry.cleanup_pending(false);
+    }
+    {
+        Lease scan(Lease::Use::launcher);
+        Lease duplicate(Lease::Use::launcher);
+        Lease app(Lease::Use::application);
+        passed &= expect(scan && !duplicate && !app, "scan excludes second scan and app loader");
+    }
+    {
+        Lease app(Lease::Use::application);
+        passed &= expect(static_cast<bool>(app), "app can start after scanner releases scratch");
+    }
     auto package_bytes = calc::capp::create_loader_fixture();
     const auto validated = calc::capp::validate_package_stream(
         {&package_bytes, static_cast<std::uint32_t>(package_bytes.size()), read_vector},

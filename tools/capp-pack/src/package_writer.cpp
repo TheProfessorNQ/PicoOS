@@ -108,6 +108,7 @@ bool valid_resource_name(const std::string_view name) {
 std::vector<std::uint8_t> create_package(const PackageSpec& spec, std::string& error) {
     if (spec.image.xip.empty() || spec.image.xip.size() % 256u != 0u ||
         spec.image.data.empty() || spec.image.xip.size() > UINT32_MAX ||
+        !calc_capp_valid_flags(CALC_CAPP_FLAG_EXECUTABLE | spec.startup_flags) ||
         spec.image.data.size() > UINT32_MAX || spec.abi_minimum > spec.abi_maximum ||
         spec.abi_maximum > CALC_ABI_VERSION ||
         !calc_abi_is_compatible(spec.abi_minimum, spec.abi_maximum)) {
@@ -239,7 +240,7 @@ std::vector<std::uint8_t> create_package(const PackageSpec& spec, std::string& e
         hybrid ? (relocatable ? 2u : 1u) : (relocatable ? 4u : 0u));
     write_u32(bytes, 8u, CALC_CAPP_HEADER_SIZE_V0);
     write_u32(bytes, 12u, file_size);
-    write_u32(bytes, 16u, CALC_CAPP_FLAG_EXECUTABLE);
+    write_u32(bytes, 16u, CALC_CAPP_FLAG_EXECUTABLE | spec.startup_flags);
     write_u32(bytes, 20u, spec.abi_minimum);
     write_u32(bytes, 24u, spec.abi_maximum);
     std::copy(spec.application_id.begin(), spec.application_id.end(), bytes.begin() + 28u);

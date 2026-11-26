@@ -106,10 +106,10 @@ EventResult Controller::handle_profiles(const std::uint32_t key) {
 CalcResult Controller::cycle_language(const int direction) {
     const Profile* profile = selected_profile();
     if (profile == nullptr) return CALC_ERROR_INVALID_STATE;
-    std::array<Language, 5U> values{Language::automatic};
+    std::array<Language, 6U> values{Language::automatic};
     std::size_t count = 1U;
-    constexpr std::array<Language, 4U> candidates{
-        Language::pdf, Language::postscript, Language::pcl5e, Language::plain_text};
+    constexpr std::array<Language, 5U> candidates{
+        Language::pdf, Language::postscript, Language::pcl5e, Language::plain_text, Language::pwg_raster};
     for (const Language language : candidates) {
         if ((profile->languages & language_bit(language)) != 0U) values[count++] = language;
     }

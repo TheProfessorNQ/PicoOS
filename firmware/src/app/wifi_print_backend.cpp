@@ -120,7 +120,9 @@ CalcResult WifiPrintBackend::transport_open(void* context,
 
     self.clear_transport_state();
     if(!self.radio_.acquire(self.network_))return CALC_ERROR_INVALID_STATE;
-    self.pending_address_=address;self.pending_port_=profile.port;self.waiting_wifi_=true;
+    self.ipp_job_ = print::effective_language(profile) == print::Language::pwg_raster;
+    self.reply_ = {};
+    self.pending_address_=address;self.pending_port_=self.ipp_job_ ? profile.ipp_port : profile.port;self.waiting_wifi_=true;
     self.last_progress_ms_.store(now_ms(),std::memory_order_release);
     if(self.network_.wifi_ready())return self.start_transport();
     return CALC_OK;
@@ -215,7 +217,13 @@ CalcResult WifiPrintBackend::transport_write(void* context, const void* data,
 CalcResult WifiPrintBackend::transport_finish(void* context) {
     auto& self = *static_cast<WifiPrintBackend*>(context);
     const std::uint32_t queued = self.queued_.load(std::memory_order_acquire);
-    if (self.acknowledged_.load(std::memory_order_acquire) == queued) return CALC_OK;
+    if (self.acknowledged_.load(std::memory_order_acquire) == queued) {
+        if (!self.ipp_job_) return CALC_OK;
+        cyw43_arch_lwip_begin();
+        const auto result = self.reply_.result();
+        cyw43_arch_lwip_end();
+        if (result != CALC_ERROR_WOULD_BLOCK) return result;
+    }
     if (self.transport_link_lost()) return CALC_ERROR_IO;
     if (self.failed_.load(std::memory_order_acquire) ||
         self.peer_closed_.load(std::memory_order_acquire))
@@ -271,7 +279,13 @@ err_t WifiPrintBackend::receive_callback(void* context, tcp_pcb* pcb, pbuf* pack
         self.peer_closed_.store(true, std::memory_order_release);
         return ERR_OK;
     }
-    if (error == ERR_OK) tcp_recved(pcb, packet->tot_len);
+    if (error == ERR_OK) {
+        if (self.ipp_job_) {
+            for (auto* part = packet; part; part = part->next)
+                self.reply_.feed({static_cast<const uint8_t*>(part->payload), part->len});
+        }
+        tcp_recved(pcb, packet->tot_len);
+    }
     pbuf_free(packet);
     return ERR_OK;
 }

@@ -136,6 +136,8 @@ if(PICOOS_LAB_FIRMWARE)
         ../sdk/src/lab_test_protocol.cpp
         ../sdk/src/printer.cpp
         ../sdk/src/print_renderer.cpp
+    ../sdk/src/pwg_raster.cpp
+    ../sdk/src/ipp_job.cpp
         ../sdk/src/pdf.cpp
         ../sdk/src/postscript.cpp
         ../sdk/src/pcl5.cpp
@@ -365,6 +367,7 @@ set(PICOOS_FIRMWARE_SOURCES
     src/app/smb_client.cpp
     src/app/runner.cpp
     src/app/services.cpp
+    src/app/local_datagrams.cpp
     src/app/settings_store.cpp
     src/app/trampoline.cpp
     src/app/update_status.cpp
@@ -424,6 +427,8 @@ set(PICOOS_FIRMWARE_SOURCES
     ../sdk/src/ipp.cpp
     ../sdk/src/print_job.cpp
     ../sdk/src/print_renderer.cpp
+    ../sdk/src/pwg_raster.cpp
+    ../sdk/src/ipp_job.cpp
     ../sdk/src/print_service.cpp
     ../sdk/src/document_service.cpp
     ../sdk/src/accessory_spi.cpp
@@ -459,6 +464,7 @@ set(PICOOS_FIRMWARE_SOURCES
     src/hal/controller_keys.cpp
     src/hal/secure_random.cpp
     src/hal/stm32_transport.cpp
+    src/hal/sd_disk.cpp
     src/hal/storage.cpp
 )
 list(APPEND PICOOS_FIRMWARE_SOURCES src/app/smb_transport_probe.cpp)
@@ -624,3 +630,37 @@ pico_set_program_name(picoos "PicoOS")
 pico_set_program_version(picoos "${PROJECT_VERSION}")
 pico_set_program_description(picoos "PicoOS native application shell hardware bring-up")
 pico_add_extra_outputs(picoos)
+
+option(PICOOS_OTA "Build USB bootstrap and relocated, signed-update capable shell" OFF)
+if(PICOOS_OTA)
+    if(NOT PICO_BOARD STREQUAL "pico2_w")
+        message(FATAL_ERROR "The OTA layout targets Pico 2 W only")
+    endif()
+    set(ota_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/ota")
+    set(ecc_dir "${PICO_SDK_PATH}/lib/btstack/3rd-party/micro-ecc")
+    pico_add_linker_script_override_path(picoos "${ota_dir}/application" GLOB_FILES)
+    target_compile_definitions(picoos PRIVATE PICOOS_OTA=1 ENABLE_MICRO_ECC_ECDSA ENABLE_MICO_ECC_ECDSA)
+    target_sources(picoos PRIVATE "${ecc_dir}/uECC.c" src/ota/staged.cpp)
+    target_include_directories(picoos PRIVATE "${ecc_dir}")
+    # Recovery uses the same UTF-8 app names as the resident launcher.
+    set(recovery_fs "${CMAKE_CURRENT_BINARY_DIR}/recovery-fat")
+    foreach(file ff.c ff.h ffunicode.c diskio.h)
+        configure_file("${CALC_FATFS_DIR}/${file}" "${recovery_fs}/${file}" COPYONLY)
+    endforeach()
+    file(READ "${CALC_FATFS_DIR}/ffconf.h" recovery_config)
+    foreach(option FF_FS_EXFAT FF_FS_LOCK FF_FS_REENTRANT FF_USE_MKFS FF_USE_FASTSEEK FF_USE_EXPAND FF_USE_CHMOD FF_USE_LABEL FF_USE_FORWARD)
+        string(REGEX REPLACE "#define ${option}[ \t]+[0-9]+" "#define ${option} 0" recovery_config "${recovery_config}")
+    endforeach()
+    string(REGEX REPLACE "#define FF_LFN_UNICODE[ \t]+0" "#define FF_LFN_UNICODE 2" recovery_config "${recovery_config}")
+    file(CONFIGURE OUTPUT "${recovery_fs}/ffconf.h" CONTENT "${recovery_config}" @ONLY)
+    add_executable(picoos-recovery src/ota/recovery.cpp src/hal/sd_disk.cpp
+        ../sdk/src/sha256.cpp "${ecc_dir}/uECC.c" "${recovery_fs}/ff.c" "${recovery_fs}/ffunicode.c")
+    target_include_directories(picoos-recovery PRIVATE src ../sdk/include "${ecc_dir}" "${recovery_fs}")
+    target_compile_definitions(picoos-recovery PRIVATE ENABLE_MICRO_ECC_ECDSA ENABLE_MICO_ECC_ECDSA)
+    target_compile_options(picoos-recovery PRIVATE -Os)
+    target_link_libraries(picoos-recovery PRIVATE pico_stdlib hardware_flash hardware_spi pico_bootrom)
+    pico_add_linker_script_override_path(picoos-recovery "${ota_dir}/recovery" GLOB_FILES)
+    pico_enable_stdio_usb(picoos-recovery 0)
+    pico_enable_stdio_uart(picoos-recovery 0)
+    pico_add_extra_outputs(picoos-recovery)
+endif()

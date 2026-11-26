@@ -178,141 +178,23 @@ constexpr std::array<CalcColor, 10U> graph_palette{
      CALC_COLOR_RGB(255, 110, 170), CALC_COLOR_RGB(192, 145, 255), CALC_COLOR_RGB(255, 224, 92),
      CALC_COLOR_RGB(255, 255, 255)}};
 
-template <std::size_t Capacity>
-class LineEditor final {
-   public:
-    [[nodiscard]] std::string_view text() const { return {bytes_.data(), size_}; }
-    [[nodiscard]] std::size_t size() const { return size_; }
-    [[nodiscard]] bool empty() const { return size_ == 0U; }
+using ExpressionEditor = calc::ui::TextBox<96U>;
 
-    void clear() {
-        bytes_.fill('\0');
-        size_ = 0U;
-        cursor_ = 0U;
+// Keep a character after the caret visible when editing the middle of a long expression.
+std::string_view expression_view(const ExpressionEditor& input, std::size_t columns,
+                                 std::size_t& caret_column) {
+    const auto text = input.text();
+    const auto cursor = input.cursor();
+    auto start = cursor;
+    const auto preceding = cursor == text.size() ? columns : columns-1U;
+    caret_column = 0;
+    while (start && caret_column < preceding) {
+        start = calc::ui::detail::previous_character(text,start);
+        ++caret_column;
     }
-
-    bool assign(const std::string_view value) {
-        if (value.size() > Capacity) return false;
-        clear();
-        for (const char character : value) bytes_[size_++] = character;
-        bytes_[size_] = '\0';
-        cursor_ = size_;
-        return true;
-    }
-
-    bool insert(const std::uint32_t codepoint) {
-        if (codepoint < 0x20U || codepoint > 0x10ffffU ||
-            (codepoint >= 0xd800U && codepoint <= 0xdfffU))
-            return false;
-        std::array<char, 4U> encoded{};
-        std::size_t count{};
-        if (codepoint < 0x80U) {
-            encoded[0] = static_cast<char>(codepoint);
-            count = 1U;
-        } else if (codepoint < 0x800U) {
-            encoded[0] = static_cast<char>(0xc0U | (codepoint >> 6U));
-            encoded[1] = static_cast<char>(0x80U | (codepoint & 0x3fU));
-            count = 2U;
-        } else if (codepoint < 0x10000U) {
-            encoded[0] = static_cast<char>(0xe0U | (codepoint >> 12U));
-            encoded[1] = static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3fU));
-            encoded[2] = static_cast<char>(0x80U | (codepoint & 0x3fU));
-            count = 3U;
-        } else {
-            encoded[0] = static_cast<char>(0xf0U | (codepoint >> 18U));
-            encoded[1] = static_cast<char>(0x80U | ((codepoint >> 12U) & 0x3fU));
-            encoded[2] = static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3fU));
-            encoded[3] = static_cast<char>(0x80U | (codepoint & 0x3fU));
-            count = 4U;
-        }
-        if (size_ + count > Capacity) return false;
-        for (std::size_t index = size_ + count; index > cursor_ + count - 1U; --index)
-            bytes_[index] = bytes_[index - count];
-        for (std::size_t index = 0U; index < count; ++index)
-            bytes_[cursor_ + index] = encoded[index];
-        cursor_ += count;
-        size_ += count;
-        bytes_[size_] = '\0';
-        return true;
-    }
-
-    bool backspace() {
-        if (cursor_ == 0U) return false;
-        const std::size_t previous = previous_codepoint(cursor_);
-        const std::size_t removed = cursor_ - previous;
-        for (std::size_t index = previous; index + removed <= size_; ++index)
-            bytes_[index] = bytes_[index + removed];
-        cursor_ = previous;
-        size_ -= removed;
-        return true;
-    }
-
-    bool move_left() {
-        if (cursor_ == 0U) return false;
-        cursor_ = previous_codepoint(cursor_);
-        return true;
-    }
-
-    void move_home() { cursor_ = 0U; }
-    void move_end() { cursor_ = size_; }
-
-    bool delete_forward() {
-        if (cursor_ == size_) return false;
-        const auto removed = codepoint_bytes(cursor_);
-        for (std::size_t index = cursor_; index + removed <= size_; ++index)
-            bytes_[index] = bytes_[index + removed];
-        size_ -= removed;
-        return true;
-    }
-
-    bool move_right() {
-        if (cursor_ == size_) return false;
-        cursor_ += codepoint_bytes(cursor_);
-        return true;
-    }
-
-    [[nodiscard]] std::string_view viewport(const std::size_t characters,
-                                            std::size_t& cursor_column) const {
-        std::size_t cursor_character{};
-        for (std::size_t position = 0U; position < cursor_; position += codepoint_bytes(position))
-            ++cursor_character;
-        std::size_t total = cursor_character;
-        for (std::size_t position = cursor_; position < size_;
-             position += codepoint_bytes(position))
-            ++total;
-        std::size_t start_character{};
-        if (cursor_character >= characters) start_character = cursor_character - characters + 1U;
-        if (cursor_ == size_ && total > characters) start_character = total - characters;
-        std::size_t start{};
-        for (std::size_t index = 0U; index < start_character; ++index)
-            start += codepoint_bytes(start);
-        std::size_t end = start;
-        for (std::size_t index = 0U; index < characters && end < size_; ++index)
-            end += codepoint_bytes(end);
-        cursor_column = cursor_character - start_character;
-        return {bytes_.data() + start, end - start};
-    }
-
-   private:
-    [[nodiscard]] std::size_t codepoint_bytes(const std::size_t position) const {
-        const auto first = static_cast<std::uint8_t>(bytes_[position]);
-        if (first < 0x80U) return 1U;
-        if ((first & 0xe0U) == 0xc0U) return 2U;
-        if ((first & 0xf0U) == 0xe0U) return 3U;
-        return 4U;
-    }
-
-    [[nodiscard]] std::size_t previous_codepoint(std::size_t position) const {
-        --position;
-        while (position != 0U && (static_cast<std::uint8_t>(bytes_[position]) & 0xc0U) == 0x80U)
-            --position;
-        return position;
-    }
-
-    std::array<char, Capacity + 1U> bytes_{};
-    std::size_t size_{};
-    std::size_t cursor_{};
-};
+    const auto* first = text.data()+start;
+    return {first,calc::font5x7::byte_count_for_glyphs(first,text.size()-start,columns)};
+}
 
 struct HistoryEntry {
     std::array<char, 97U> input{};
@@ -609,11 +491,12 @@ void copy_text(std::array<char, Capacity>& destination, const std::string_view s
     destination[count] = '\0';
 }
 
-template <std::size_t Capacity>
-void insert_text(LineEditor<Capacity>& input, const char* text) {
-    for (std::size_t index = 0U; text[index] != '\0'; ++index)
-        if (!input.insert(static_cast<std::uint32_t>(static_cast<unsigned char>(text[index]))))
-            break;
+void insert_text(ExpressionEditor& input, const char* text) {
+    for (; *text; ++text) {
+        const CalcInputEvent event{sizeof(CalcInputEvent), CALC_INPUT_EVENT_TEXT, CALC_KEY_NONE,
+                                   0U, static_cast<unsigned char>(*text), 0U};
+        if (input.handle(event) != calc::ui::Action::changed) break;
+    }
 }
 
 bool valid(const CalcApi* api) {
@@ -746,7 +629,7 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api, const CalcLa
     std::array<HistoryEntry, 8U> history{};
     std::size_t history_count{};
     std::size_t history_recall{};
-    LineEditor<96U> input;
+    ExpressionEditor input{0U,{27,225,276U,9U}};
     VariableGridContext variable_grid_context{&state};
     std::array<calc::ui::DataGridColumn, 3U> variable_columns{{
         {"Name", 92U},
@@ -789,6 +672,7 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api, const CalcLa
     // erase the LCD before repainting it; present() is not a buffered swap.
     struct PaintState {
         bool valid{}, rejected{};
+        calc::ui::detail::TextRange expression_selection{};
         Mode mode{};
         MenuCategory category{};
         std::size_t selection{}, scroll{}, cursor{}, variables{};
@@ -934,16 +818,19 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api, const CalcLa
             if (result == CALC_OK) result = canvas.text(13, 226, ">", accent);
         }
         std::size_t cursor_column{};
-        const std::string_view view = input.viewport(45U, cursor_column);
+        const std::string_view view = expression_view(input, 45U, cursor_column);
         if (result == CALC_OK && (full_paint || view != painted.input.data() ||
-                                  cursor_column != painted.cursor)) {
+                                  cursor_column != painted.cursor || input.selection() != painted.expression_selection)) {
             result = canvas.rectangle(27, 225, 276U, 9U, panel);
+            if (result == CALC_OK) result = calc::ui::detail::highlight(canvas,input.selection(),
+                static_cast<std::size_t>(view.data()-input.text().data()),view,27,226,1U,selected);
             if (result == CALC_OK) result = canvas.text(27, 226, view, foreground);
             if (result == CALC_OK)
                 result = canvas.rectangle(27 + static_cast<std::int32_t>(cursor_column * 6U),
                                           225, 1U, 9U, accent);
             copy_text(painted.input, view);
             painted.cursor = cursor_column;
+            painted.expression_selection = input.selection();
         }
         if (result == CALC_OK) result = draw_status(260);
         if (result == CALC_OK && full_paint)
@@ -1234,35 +1121,22 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api, const CalcLa
                             workbench.open(Workbench::Page::result);
                             mode = Mode::graph_setup;
                         }
-                    } else if (event.key == CALC_KEY_BACKSPACE) {
-                        static_cast<void>(input.backspace());
-                    } else if (event.key == CALC_KEY_BACK)
-                        status = "Already home • F10 exits";
-                    else if (event.key == CALC_KEY_HOME ||
-                             (event.key == CALC_KEY_LEFT &&
-                              (event.modifiers & CALC_INPUT_MODIFIER_SHIFT) != 0U))
-                        input.move_home();
-                    else if (event.key == CALC_KEY_END ||
-                             (event.key == CALC_KEY_RIGHT &&
-                              (event.modifiers & CALC_INPUT_MODIFIER_SHIFT) != 0U))
-                        input.move_end();
-                    else if (event.key == CALC_KEY_DELETE)
-                        static_cast<void>(input.delete_forward());
-                    else if (event.key == CALC_KEY_LEFT)
-                        static_cast<void>(input.move_left());
-                    else if (event.key == CALC_KEY_RIGHT)
-                        static_cast<void>(input.move_right());
-                    else if (event.key == CALC_KEY_UP)
+                    } else if (event.key == CALC_KEY_UP)
                         recall_history(true);
                     else if (event.key == CALC_KEY_DOWN)
                         recall_history(false);
-                    else
-                        continue;
+                    else if (input.handle(event) == calc::ui::Action::ignored) {
+                        if (event.key != CALC_KEY_BACK) continue;
+                        status = "Already home • F10 exits";
+                    }
                 }
             } else if (event.type == CALC_INPUT_EVENT_TEXT) {
-                if (!input.insert(event.codepoint)) continue;
-                history_recall = history_count;
-                status = "Enter evaluates • arrows edit/recall";
+                const auto action = input.handle(event);
+                if (action == calc::ui::Action::ignored) continue;
+                if (action == calc::ui::Action::changed) {
+                    history_recall = history_count;
+                    status = "Enter evaluates • arrows edit/recall";
+                }
             } else
                 continue;
         } else if (mode == Mode::menu) {

@@ -2,6 +2,7 @@
 #define PICOOS_STM32_STOCK_EXTENSION_HPP
 
 #include <picoos/stm32/transport.hpp>
+#include <picoos/stm32/battery_gauge.hpp>
 
 namespace picoos::stm32 {
 
@@ -17,7 +18,7 @@ public:
     static constexpr std::size_t physical_keys = 68U;
     static constexpr std::uint32_t debounce_ms = 20U;
 #if defined(PICOOS_CONTROLLER_RESIDENT)
-    static constexpr std::uint32_t build_identity = 0x53540112U;
+    static constexpr std::uint32_t build_identity = battery::controller_build;
 #else
     static constexpr std::uint32_t build_identity = 0x53540108U;
 #endif
@@ -34,6 +35,10 @@ public:
     void sample_key(std::uint8_t id, bool pressed);
     void finish_scan(std::uint32_t now);
     void observe_backlights(std::uint8_t lcd, std::uint8_t keyboard);
+    bool host_handles_battery_key() const {
+        return endpoint_.diagnostics().session_resynchronizations != legacy_input_session_;
+    }
+    void note_legacy_fifo_read() { legacy_input_session_ = endpoint_.diagnostics().session_resynchronizations; }
     void receive(const std::uint8_t* bytes, std::size_t size, std::uint32_t now);
     void bus_recovered();
     [[nodiscard]] const std::uint8_t* response_data() const;
@@ -44,6 +49,7 @@ public:
 
 private:
     TransportEndpoint endpoint_{ControllerProfile::diagnostic, build_identity};
+    std::uint32_t legacy_input_session_{};
     std::array<bool, physical_keys> samples_{};
     std::array<bool, physical_keys> candidate_{};
     std::array<bool, physical_keys> stable_{};

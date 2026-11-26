@@ -46,7 +46,11 @@ calc::print::Profile profile(const calc::print::Language language) {
 std::vector<std::uint8_t> render(const calc::print::Language language) {
     Bytes bytes;
     calc::print::Renderer renderer;
-    const auto target = profile(language);
+    auto target = profile(language);
+    if (language == calc::print::Language::pwg_raster) {
+        require(target.set_ipp_endpoint(631, "/ipp/print"), "raster queue valid");
+        target.pwg_dpi = 300;
+    }
     require(renderer.begin(target, {&bytes, Bytes::write}) == CALC_OK &&
                 renderer.language() == language,
             "profile selects the expected concrete renderer");
@@ -82,6 +86,33 @@ int main() {
     require(std::search(text.begin(), text.end(), expected_text.begin(),
                         expected_text.end()) != text.end(),
             "text-only printer receives readable degraded text");
+
+    const auto raster = render(calc::print::Language::pwg_raster);
+    require(starts_with(raster,"RaS2PwgRaster"), "PWG file signature and media class");
+    const auto word = [&](size_t field) {
+        const uint8_t* b = raster.data()+4+field;
+        return (uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];
+    };
+    require(word(276)==300 && word(372)==2550 && word(376)==3300 &&
+            word(388)==24 && word(392)==7650 && word(400)==19, "Letter page dimensions and sRGB");
+    unsigned y=0;
+    size_t pos=1800;
+    bool black_line=false, white_margin=false;
+    while (pos<raster.size()) {
+        unsigned rows=1U+raster[pos++], x=0;
+        while (x<2550) {
+            require(pos+4<=raster.size() && raster[pos]<128,"complete PWG repeat run");
+            unsigned n=1U+raster[pos++];
+            bool white=raster[pos]==255 && raster[pos+1]==255 && raster[pos+2]==255;
+            bool black=raster[pos]==0 && raster[pos+1]==0 && raster[pos+2]==0;
+            if (y==0 && x==0) white_margin=white;
+            if (y<=242 && y+rows>242 && x<=500 && x+n>500) black_line=black;
+            pos+=3; x+=n;
+        }
+        require(x==2550,"decoded strip width");
+        y+=rows;
+    }
+    require(y==3300 && white_margin && black_line,"entire raster decodes including the requested line");
 
     Bytes preferred_bytes;
     auto preferred = profile(calc::print::Language::pcl5e);

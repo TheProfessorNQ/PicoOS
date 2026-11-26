@@ -1,0 +1,15 @@
+id = "f341a451-8fc8-4176-ae0a-f883f170cc1a"
+name = "System Updater"
+version = "0.1.0"
+author = "PicoOS Project"
+description = "Check the PicoOS release channel and download signed system updates."
+
+[runtime]
+startup_network = "routed"
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 1024
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

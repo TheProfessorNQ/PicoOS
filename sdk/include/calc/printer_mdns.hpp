@@ -15,7 +15,6 @@ inline constexpr std::size_t maximum_candidates = maximum_profiles;
 struct Candidate {
     Profile profile{};
     network_discovery::Ipv4Address address{};
-    std::array<char, calc::mdns::maximum_name_bytes + 1U> ipp_resource{};
 };
 
 struct ExtractionStats {
@@ -24,10 +23,8 @@ struct ExtractionStats {
     std::size_t missing_capabilities{};
 };
 
-// Correlates PTR -> SRV -> A and TXT records. A candidate requires IPP/IPPS
-// discovery and at least one recognized PDL. _pdl-datastream enriches it when
-// present, but a live TCP 9100 probe supplies the required raw-print evidence
-// before the platform may save the candidate.
+// Assemble named IPv4 printer endpoints from advertised services. The platform
+// probes each candidate and may retain it even when it cannot render a job.
 [[nodiscard]] CalcResult extract_candidates(
     const calc::mdns::RecordSet& records,
     std::array<Candidate, maximum_candidates>& candidates,

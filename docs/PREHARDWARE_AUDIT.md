@@ -1,5 +1,30 @@
 # OS implementation audit — current inventory
 
+2026-11-26 — Standard Pico 2 W signed network update preview 2 was published to the public PicoOS-Releases repository. Source and the Windows CNG signing identity stay private. The resident and recovery cross-builds, all 31 coordinated app packages, sparse UF2 checks, and an anonymous download through the updater TLS client passed. The production installer running against FAT32 on a RAM disk rejected altered firmware and apps, resumed after a torn sector, restored a renamed app from its backup and committed the receipt only after verifying installation. First-install BOOTSEL, physical interruption and the boot into the new release remain pending. Stable has no published release.
+
+2026-11-26 — Canon CHMP discovery, visible unsupported profiles, and bounded
+PWG Raster over IPP are implemented in Settings and the resident Print API.
+Host coverage includes a complete raster upload and a printer rejecting a job.
+Physical discovery and paper output on the user's TR7020a remain open.
+
+2026-11-26 — Settings printer discovery no longer needs a contiguous resident
+heap allocation for the discovery workspace. Host tests cover exclusion during
+app use and failed cleanup. One scan on the reporting network remains pending.
+
+2026-11-26 — Network Scanner uses interface-scoped ARP, BOOTP/DHCP observation and TCP checks on W5500 Ethernet or CYW43 Wi-Fi. Its device list, interface selection, subnet port search, selected-device range, cancellation and scoped routing have host coverage. Physical acceptance is pending on both interfaces, including whether an unaddressed DL-EN1's broadcast reaches the Calc on the selected LAN.
+
+2026-11-26 — Text selection and Ctrl line jumps are implemented in SDK fields, active DataGrid editors and Calculator. Host checks exercise editing and wrapped selection rendering. Physical acceptance is pending. Cross-app clipboard storage remains open.
+
+2026-11-26 — The package toolchain, catalog and normal loader implement opt-in interface startup. TCP route selection, wired-only demand, independent Bluetooth, standby and abort cleanup were exercised on host. The standard build and five affected packages passed. The remaining hardware check is a cold-radio app launch.
+
+2026-11-26 — The resident Alt+B battery popup covers the launcher and foreground apps. Qualified battery state, timeout, dismissal and pixel restoration are host-tested. Physical display restoration and gauge indication await the coordinated PicoOS and controller update.
+
+2026-11-26 — Resident LCD brightness shortcuts are implemented in the common keyboard poll path. Host coverage exercises held and sticky Alt on the extended controller stream. Physical acceptance at the launcher and in an app is pending.
+
+2026-11-25 — D&D Companion large-roll watchdog report belongs to the foreground app. The 0.3.4 standard-board package passes host and cross-build checks. The recorded watchdog has no instruction address. Physical roll timing and recovery verification are open.
+
+2026-11-25 — AXP2101 battery reporting and percentage-only Diagnostics built for the standard Pico 2 W and controller 53540113. Host regressions cover the observed 1% reinsertion discrepancy, real low readings, failed reads and charge completion. Actual reinsertion and pack accuracy remain unverified. See [Hardware](HARDWARE.md).
+
 2026-11-25 — Standard Pico 2 W everyday firmware 810569D4 passed flash verification. Provisional resource format 0.5 validates executable data and the chunk digest index once at launch. Host tests exercised corrupt chunks, strict installation and same-file resource binding. The original D&D Companion stopwatch measurement was 15.89 seconds.
 
 2026-11-25 user-configured inactivity invokes foreground standby. Host tests cover deadlines, wake rearming, held keys, transfer deferral, persistence and Settings pagination. The user confirmed 15-second automatic entry, short-Power wake and resumed editing of the retained note on battery with standard firmware 8666264A.

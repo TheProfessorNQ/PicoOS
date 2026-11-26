@@ -550,17 +550,19 @@ int main(int argc, char** argv) {
     line_jumps.text("1+");
     line_jumps.key(CALC_KEY_END);
     line_jumps.text("+4");
-    line_jumps.key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT);
+    line_jumps.key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_CONTROL);
     line_jumps.key(CALC_KEY_DELETE);
     line_jumps.text("5");
-    line_jumps.key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_SHIFT);
-    line_jumps.text("+6");
+    line_jumps.key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_CONTROL);
+    line_jumps.text("+8");
+    line_jumps.key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT);
+    line_jumps.text("6");
     line_jumps.key(CALC_KEY_CONFIRM);
     line_jumps.run();
     engine::State jump_state;
     require(engine::deserialize(line_jumps.files.at("variables.cvar"), jump_state) == Error::none &&
                 jump_state.ans_set && jump_state.ans.items[0] == 38.0,
-                "Home End shifted arrows and forward Delete edit at the intended locations");
+                "Home/End, Ctrl jumps, Shift selection replacement and forward Delete");
     require(line_jumps.clear_count == 1U, "line jumps preserve incremental drawing");
     static Workflow mode_updates;
     mode_updates.key(CALC_KEY_FUNCTION_6);

@@ -1,4 +1,5 @@
 #include "hal/keyboard.hpp"
+#include "app/battery_popup.hpp"
 #include <hardware/i2c.h>
 #include <picoos/stm32/stock_extension.hpp>
 #include <cstdlib>
@@ -19,6 +20,11 @@ struct Queue { std::size_t capacity{}, width{}; std::deque<std::vector<std::uint
 struct Fake {
     TransportEndpoint endpoint{ControllerProfile::diagnostic, StockExtension::build_identity};
     bool custom{}, bad_version{}, fail_alloc{}, worker_enabled{}, caps{};
+    bool qualified_battery{}, wrong_battery_echo{};
+    std::uint8_t battery_value{};
+    std::vector<int> lcd_steps;
+    calc::hal::Keyboard* keyboard{};
+    unsigned popup_count{};
     unsigned hz{}, frames{}, fifo_reads{}, allocations{}, locks{};
     std::uint64_t now{100000};
     std::vector<std::uint8_t> request;
@@ -125,6 +131,8 @@ int i2c_read_timeout_us(i2c_inst_t*, std::uint8_t, std::uint8_t* p, std::size_t 
     } else if (reg == 0x0f && f->custom) {
         std::array<std::uint8_t, 12> identity{};
         static_cast<void>(StockExtension::identify(identity.data(), identity.size()));
+        if (f->qualified_battery)
+            picoos_stm32_write_u32_le(identity.data() + 4, battery::controller_build);
 #if defined(PICOOS_CONTROLLER_UPDATE)
         if(f->admission_cap) {
             using namespace picoos::stm32::update;
@@ -134,6 +142,10 @@ int i2c_read_timeout_us(i2c_inst_t*, std::uint8_t, std::uint8_t* p, std::size_t 
         if (f->bad_version) identity[2] = 99;
         require(n == 2 || n == 12, "bounded identity read");
         std::memcpy(p, identity.data(), n);
+    } else if (reg == 0x0b || reg == battery::report_register) {
+        require(reg == (f->qualified_battery ? battery::report_register : 0x0b), "battery route matches controller");
+        p[0] = f->wrong_battery_echo ? 0 : reg;
+        p[1] = f->battery_value;
     } else if (reg == 0x09) {
         ++f->fifo_reads;
         require(n == 2, "factory FIFO read size");
@@ -146,7 +158,82 @@ int i2c_read_timeout_us(i2c_inst_t*, std::uint8_t, std::uint8_t* p, std::size_t 
     else if (!f->custom) require(n == 2, "factory register never over-read");
     return static_cast<int>(n);
 }
+namespace {
+struct PopupDisplay {
+    std::vector<calc::hal::Color> pixels = std::vector<calc::hal::Color>(320*320);
+    std::string label;
+    bool readable{true};
+    bool read_region(int x,int y,int w,int h,std::span<std::uint8_t> dest) {
+        if (!readable) return false;
+        for(int j=y;j<y+h;++j) for(int i=x;i<x+w;++i) {
+            auto c=pixels[j*320+i];
+            dest[0]=static_cast<std::uint8_t>(c>>16); dest[1]=static_cast<std::uint8_t>(c>>8);
+            dest[2]=static_cast<std::uint8_t>(c); dest=dest.subspan(3);
+        }
+        return dest.empty();
+    }
+    void restore_region(int x,int y,int w,int h,std::span<const std::uint8_t> src) {
+        for(int j=y;j<y+h;++j) for(int i=x;i<x+w;++i) {
+            pixels[j*320+i]=calc::hal::rgb(src[0],src[1],src[2]);src=src.subspan(3);
+        }
+    }
+    void fill_rectangle(int x,int y,int w,int h,calc::hal::Color c) {
+        for(int j=y;j<y+h;++j) for(int i=x;i<x+w;++i) pixels[j*320+i]=c;
+    }
+    void draw_text(int,int,const char* text,calc::hal::Color,calc::hal::Color,int) { label=text; }
+};
+void test_popup_display() {
+    using namespace calc::hal;
+    using Status=BatteryState::Status;
+    PopupDisplay display;
+    for(unsigned i=0;i<display.pixels.size();++i) display.pixels[i]=(i*191U)&0xffffffU;
+    const auto original=display.pixels;
+    auto check=[&](BatteryState state,const char* expected) {
+        bool shown=false;
+        calc::app::show_battery_popup(display,state,[&]{
+            shown=true;
+            require(display.label==expected,"battery state label");
+            for (int i=0;i<14;++i) {
+                const auto left=display.pixels[(153+i)*320+105+i];
+                const auto right=display.pixels[(153+i)*320+118-i];
+                require((left==colors::red && right==colors::red)==(state.status==Status::absent),"both red diagonals only for absent battery");
+            }
+        });
+        require(shown && display.pixels==original,"popup restores every original pixel");
+    };
+    check({Status::absent,0,false},"No battery");
+    check({Status::valid,78,true},"78%  Charging");
+    check({Status::valid,0,false},"0%");
+    check({Status::settling,0,false},"Estimating...");
+    check({},"Unavailable");
+    display.readable=false; display.label.clear();
+    calc::app::show_battery_popup(display,BatteryState{},[]{require(false,"failed read must not show popup");});
+    require(display.pixels==original && display.label.empty(),"failed capture leaves screen untouched");
+}
+}
+
 int main() {
+    test_popup_display();
+    {
+        Fake fake; f = &fake;
+        calc::hal::Keyboard keyboard; keyboard.initialize();
+        calc::hal::BatteryState state{};
+        using Status = calc::hal::BatteryState::Status;
+        require(keyboard.probe() && keyboard.read_battery(state) && state.status == Status::unavailable, "ambiguous stock zero");
+        f->custom = true; f->qualified_battery = true;
+        require(keyboard.probe(), "qualified gauge controller detected");
+        for (const auto code : {battery::absent, battery::settling, battery::unavailable}) {
+            f->battery_value = code;
+            const auto expected = code == battery::absent ? Status::absent : code == battery::settling ? Status::settling : Status::unavailable;
+            require(keyboard.read_battery(state) && state.status == expected && !state.charging, "battery status decoding");
+        }
+        f->battery_value = 0;
+        require(keyboard.read_battery(state) && state.status == Status::valid && state.percent == 0, "qualified zero");
+        f->battery_value = 95 | 0x80;
+        require(keyboard.read_battery(state) && state.percent == 95 && state.charging, "qualified charging percentage");
+        f->wrong_battery_echo = true;
+        require(!keyboard.read_battery(state) && state.status == Status::unavailable, "bad reply clears stale percentage");
+    }
     {
         Fake fake; f = &fake;
         calc::hal::Keyboard keyboard; keyboard.initialize();
@@ -172,6 +259,47 @@ int main() {
         require(keyboard.probe() && f->allocations == 1, "probe retries reuse one allocation");
         require(!keyboard.start_polling(), "simulated task creation fails");
         pumps(keyboard); require(f->frames != 0 && f->fifo_reads == 0, "synchronous fallback consumes only new reports");
+        keyboard.set_lcd_shortcut_handler([](int direction){ f->lcd_steps.push_back(direction); });
+        auto transition = [&](std::uint8_t id, bool down, std::uint8_t mods) {
+            key(id, down, mods);
+            calc::hal::KeyEvent e{};
+            require(keyboard.poll(e), "poll physical key");
+            return e;
+        };
+        transition(56,true,1); // Alt held
+        require(transition(49,true,1).state==calc::hal::KeyState::none,"Alt comma press consumed");
+        f->now+=500000;
+        calc::hal::KeyEvent repeat{};
+        require(keyboard.poll(repeat) && repeat.state==calc::hal::KeyState::none,"typematic comma consumed");
+        transition(56,false,0);
+        require(transition(49,false,0).state==calc::hal::KeyState::none,"shortcut survives releasing Alt first");
+        transition(56,true,1);transition(56,false,0); // sticky Alt
+        require(transition(32,true,0).state==calc::hal::KeyState::none,"sticky Alt period press consumed");
+        require(transition(32,false,0).state==calc::hal::KeyState::none,"sticky Alt period release consumed");
+        require(f->lcd_steps==std::vector<int>{-1,1},"exactly one brightness step per chord");
+        require(transition(49,true,0).code==',' && transition(49,false,0).code==',',"plain comma reaches foreground");
+        require(transition(32,true,0).code=='.' && transition(32,false,0).code=='.',"plain period reaches foreground");
+        f->keyboard=&keyboard;
+        keyboard.set_battery_popup_handler([]{++f->popup_count;f->keyboard->wait_for_battery_popup();});
+        transition(56,true,1);transition(56,false,0);
+        const auto started=f->now;
+        require(transition(52,true,0).state==calc::hal::KeyState::none && f->now>=started+2000000 &&
+                f->popup_count==1,"sticky Alt+B opens once and times out even with B held");
+        require(transition(52,false,0).state==calc::hal::KeyState::none,"shortcut release suppressed");
+        transition(56,true,1);
+        key(52,true,1);key(52,false,1);key(56,false,0);key(12,true);key(12,false);
+        calc::hal::KeyEvent popup_event{};
+        require(keyboard.poll(popup_event) && popup_event.state==calc::hal::KeyState::none &&
+                f->popup_count==2,"held Alt+B opens popup");
+        require(keyboard.poll(popup_event) && popup_event.code==calc::input::raw_alt &&
+                popup_event.state==calc::hal::KeyState::released,"release of Alt delivered after Escape dismissal");
+        require(keyboard.poll(popup_event) && popup_event.state==calc::hal::KeyState::none,"Escape release never reaches app");
+        transition(56,true,1);transition(56,false,0);
+        key(52,true);key(52,false);key(39,true);key(39,false);
+        require(keyboard.poll(popup_event) && popup_event.state==calc::hal::KeyState::none,"shortcut hidden from app");
+        require(keyboard.poll(popup_event) && popup_event.code=='a' && popup_event.state==calc::hal::KeyState::pressed,"next typing dismissed popup and preserved");
+        require(keyboard.poll(popup_event) && popup_event.code=='a' && popup_event.state==calc::hal::KeyState::released,"matching release preserved");
+        require(transition(52,true,0).code=='b' && transition(52,false,0).code=='b',"unmodified B still types");
         key(39, true); calc::hal::KeyEvent e{};
         require(keyboard.poll(e) && e.code == 'a' && e.state == calc::hal::KeyState::pressed, "synchronous physical input");
         require(keyboard.set_lcd_backlight(32), "legacy brightness remains available");

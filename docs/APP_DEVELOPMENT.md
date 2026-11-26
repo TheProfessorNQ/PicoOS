@@ -1,5 +1,19 @@
 # PicoOS Native Application Development
 
+### Preparing an interface while an app loads
+
+For an app whose main purpose requires a network, set `startup_network = "routed"`
+under `[runtime]` in its `app.toml`. TCP and SSH Terminal use this to follow the
+user's TCP route. Use `"ethernet"` for a wired-only app such as BOOTP Assign or
+`"wifi"` for an app that specifically requires wireless networking. A Bluetooth
+app can set `startup_bluetooth = true` independently, including alongside a
+network request. Omit the keys when connectivity is optional, such as importing
+a file, printing a worksheet, or selecting Bluetooth in the USB Keyboard app.
+
+These are best-effort requests to the loader. Draw the app immediately and use
+the usual service APIs, timeouts and readiness handling when the user connects.
+The OS owns the request until the foreground app returns or loading fails.
+
 2026-11-24 current ABI is0.28: the USB keyboard-output service includes relative
 pointer reports on the same explicitly opened session. See APP_ABI.md and
 BOOTP_AND_USB_KEYBOARD.md. Keyboard0.3.0 demonstrates mode selection without

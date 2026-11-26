@@ -85,7 +85,7 @@ The header is exactly 128 bytes.
 | 6 | 2 | format minor | `0` XIP-only; `1` hybrid; `2` relocatable hybrid; `5` relocatable hybrid with chunk-verified resources; `4` relocatable XIP-only |
 | 8 | 4 | header size | `128` |
 | 12 | 4 | file size | Exact physical file size, at most 16 MiB |
-| 16 | 4 | flags | Bit 0 `EXECUTABLE`; all other bits zero |
+| 16 | 4 | flags | Bit 0 `EXECUTABLE` required. Optional startup requests use bit 1 for routed TCP, bit 2 for Ethernet, bit 3 for Wi-Fi and bit 4 for Bluetooth. At most one of bits 1–3 may be set. Higher bits must be zero. |
 | 20 | 4 | minimum ABI | Packed as `major << 16 | minor` |
 | 24 | 4 | maximum ABI | Inclusive, and not less than minimum |
 | 28 | 16 | application ID | UUID bytes in RFC 4122 network/display order; not all zero |

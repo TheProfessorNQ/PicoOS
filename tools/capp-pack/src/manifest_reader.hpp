@@ -8,6 +8,7 @@
 namespace calc::capp {
 
 struct AppManifest {
+    std::uint32_t startup_flags{};
     std::array<std::uint8_t, 16> application_id{};
     std::string display_name;
     std::string version;

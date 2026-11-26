@@ -13,6 +13,7 @@ public:
     static constexpr std::size_t row_count = settings_menu::rows.size();
     using Text = std::array<char, 32>;
     enum class Paint { none, value, row };
+    [[nodiscard]] bool list_visible() const { return background_valid_; }
 
     void invalidate() { valid_.fill(false); background_valid_ = false; hint_valid_ = false; }
     bool update_hint(std::string_view hint) {

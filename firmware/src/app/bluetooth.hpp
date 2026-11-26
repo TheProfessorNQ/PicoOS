@@ -53,6 +53,7 @@ public:
     [[nodiscard]] bool initialize(bool cyw43_ready, bool activation_enabled);
     void poll();
     [[nodiscard]] bool request_radio();
+    void set_launch_demand(bool active);
     [[nodiscard]] bool set_enabled(bool enabled);
     [[nodiscard]] bool enabled() const {return activation_enabled_ && user_enabled_;}
     void app_exit();
@@ -115,6 +116,7 @@ private:
     std::uint32_t idle_deadline_{};
     unsigned pending_action_{};
     bool wake_pending_{};
+    bool launch_demand_{};
     bool standby_{};
     std::uint32_t passkey_{};
     std::uint32_t revision_{};

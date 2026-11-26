@@ -98,14 +98,14 @@ They now map to distinct `CALC_KEY_HOME`, `CALC_KEY_END`, `CALC_KEY_DELETE` and
 label, just as held Shift does. Break is an app-visible action, not Escape or
 the resident F10 exit; apps may implement cancellation where appropriate.
 
-Calculator and SDK TextBox move to the input start/end on Home/End or
-Shift+Left/Right. This requested Shift-arrow convention moves the caret; it
-does not select text. TextArea uses the current newline-delimited logical line,
-including when that line wraps. Delete removes the next complete UTF-8 character,
-or does nothing at the end. DataGrid applies these operations within an active
-cell editor. Windows simulation maps its Home/End/Delete/Pause keys and the same
-shift combinations through the common policy. Service layouts remain unchanged;
-these are additive enum values in the provisional 0.20 input contract.
+In Calculator and SDK text editors, Ctrl+Left/Right and Home/End jump to the
+start/end of the current logical line, including when it wraps. Shift+Left/Right
+extends or shrinks the highlighted range by one character. Ctrl+Shift+Left/Right
+extends to a line endpoint. Ctrl+A selects the field. Ctrl+Space toggles a mark
+so plain arrows can extend a selection. Escape clears the selection or mark.
+Typing, Backspace and Delete replace or remove the selection. DataGrid uses
+the same editing keys while a cell is open. A live terminal session and the
+USB Keyboard app retain their own key handling.
 
 Shared Forms use Alt+Tab for reverse focus; tap/release Alt then Tab is supported
 by the sticky modifier policy as well as a held chord. Shift+Tab remains Home.
@@ -147,9 +147,22 @@ not a measured optical brightness percentage.
 
 Both settings apply immediately and save on leaving Settings; startup reapplies
 them after loading SD preferences. Late SD admission and keyboard startup recovery
-also reapply them. The dim timer changes only keyboard illumination. The screen
+also reapply them. Alt+comma lowers LCD brightness one step and Alt+period raises
+it one step. Held and one-shot Alt both work in the extended keyboard stream.
+PicoOS consumes the punctuation and its repeats, then writes the absolute Settings
+level once on key release. The change uses normal Settings persistence. The dim
+timer changes only keyboard illumination. The screen
 control is built but still needs a physical adjustment/reboot check on the Calc;
 see `../proofs/SETTINGS_LIGHTS_2026-11-20.md`.
+
+Alt+B (held or one-shot Alt) opens the resident battery popup at a foreground
+input boundary, including inside an app. It displays the reported percentage
+and charging state. A confirmed absent battery gets a red X over the battery
+outline. Estimating and unavailable readings have distinct labels. Escape
+dismisses the popup, and typing resumes the app with that key. Otherwise it
+closes after two seconds. PicoOS restores the exact RGB666 rectangle under the
+popup before the foreground resumes. When it cannot save those pixels it skips
+the popup. Extended firmware leaves the original LED blink to legacy FIFO users.
 
 Idle keyboard-backlight dimming changes illumination only. The first key after
 dimming restores the light and performs its normal action; no wake-only press,

@@ -2,7 +2,7 @@
 #include "app/w5500_backend.hpp"
 #include <pico/stdlib.h>
 #include "app/ethernet_settings.hpp"
-#include "../../apps/bootp-assign/src/protocol.hpp"
+#include <calc/bootp.hpp>
 
 using calc::test::Wire;
 using calc::test::require;

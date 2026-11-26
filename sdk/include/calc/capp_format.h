@@ -64,8 +64,19 @@ typedef enum CalcCappSegmentType {
 } CalcCappSegmentType;
 
 typedef enum CalcCappFlags {
-    CALC_CAPP_FLAG_EXECUTABLE = 1u << 0u
+    CALC_CAPP_FLAG_EXECUTABLE = 1u << 0u,
+    CALC_CAPP_STARTUP_ROUTED = 1u << 1u,
+    CALC_CAPP_STARTUP_ETHERNET = 1u << 2u,
+    CALC_CAPP_STARTUP_WIFI = 1u << 3u,
+    CALC_CAPP_STARTUP_BLUETOOTH = 1u << 4u
 } CalcCappFlags;
+
+static inline int calc_capp_valid_flags(uint32_t flags) {
+    const uint32_t networks = CALC_CAPP_STARTUP_ROUTED | CALC_CAPP_STARTUP_ETHERNET | CALC_CAPP_STARTUP_WIFI;
+    const uint32_t network = flags & networks;
+    const uint32_t known = networks | CALC_CAPP_FLAG_EXECUTABLE | CALC_CAPP_STARTUP_BLUETOOTH;
+    return (flags & CALC_CAPP_FLAG_EXECUTABLE) && !(flags & ~known) && !(network & (network - 1u));
+}
 
 typedef enum CalcCappSegmentFlags {
     CALC_CAPP_SEGMENT_READ = 1u << 0u,

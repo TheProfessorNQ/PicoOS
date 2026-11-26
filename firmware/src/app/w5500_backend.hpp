@@ -77,10 +77,13 @@ private:
     static CalcResult udp_send(void*,CalcUdpHandle,const CalcUdpEndpoint*,const void*,std::uint32_t);
     static CalcResult udp_receive(void*,CalcUdpHandle,CalcUdpEndpoint*,void*,std::uint32_t,std::uint32_t*);
     static CalcResult udp_close(void*,CalcUdpHandle);
+    static CalcResult neighbor(void*,CalcUdpHandle,std::uint32_t,std::uint8_t*,std::uint8_t*);
+    CalcResult stop_neighbors();
+    bool neighbors_open_{}, neighbor_send_pending_{};
     CalcResult udp_ready(CalcUdpHandle);
     CalcUdpHandle udp_handle_{},udp_generation_{};
     bool udp_dirty_{};
-    CalcUdpApi udp_api_{sizeof(CalcUdpApi),this,udp_query,udp_open,udp_send,udp_receive,udp_close};
+    CalcUdpApi udp_api_{sizeof(CalcUdpApi),this,udp_query,udp_open,udp_send,udp_receive,udp_close,neighbor};
     static std::uint64_t milliseconds(void* context);
     static CalcResult open(void* context, const CalcTcpStreamOpenRequest* request,
                            CalcTcpStreamHandle* handle);

@@ -1,4 +1,6 @@
 #include "app/usb_keyboard.hpp"
+#include "app/launch_connectivity.hpp"
+#include "app/battery_popup.hpp"
 #include "app/foreground_suspend.hpp"
 #include "app/launcher_shutdown.hpp"
 #include "app/catalog.hpp"
@@ -140,13 +142,22 @@ ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
                                    calc::app::Services& services, calc::app::FaultManager& faults,
                                    calc::hal::Keyboard& keyboard, calc::app::Files& files,
                                    calc::app::PackageResources& resources,
+                                   calc::app::W5500Backend& wired, calc::app::NetworkTime& wifi,
+                                   calc::app::bluetooth::Manager& bluetooth, calc::settings::TcpRoute route,
                                    std::uint32_t launch_flags = CALC_LAUNCH_FLAG_NONE) {
     using namespace calc;
     if (summary.status != app::PackageSummaryStatus::launchable)
         return {"LAUNCHABLE PACKAGE REQUIRED"};
+    hal::ApplicationRamLease arena(hal::ApplicationRamLease::Use::application);
+    if (!arena) return {"APP MEMORY IN USE"};
     const auto launch_started = get_absolute_time();
     app::ApplicationSession session(files, services);
-    if(!session.prepare_for_loading()) return {"PREVIOUS APP CLEANUP PENDING"};
+    if(!session.prepare_for_loading()) {
+        arena.cleanup_pending(true);
+        return {"PREVIOUS APP CLEANUP PENDING"};
+    }
+    arena.cleanup_pending(false);
+    app::LaunchConnectivity connectivity(wired,wifi,bluetooth,route);
     hal::ApplicationRam ram;
     const auto memory = ram.memory();
     app::Loader loader;
@@ -156,6 +167,7 @@ ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
 #if defined(PICOOS_TEMPORARY_DEMO_APPS) || defined(PICOOS_EVERYDAY_FIRMWARE)
     // Keep normal package/ABI/integrity,
     // allocation, recovery and service gates; omit the test-fixture identity gate.
+    connectivity.apply(summary.startup_flags);
     auto prepared = loader.prepare(resources.file(), summary.path.data(), flash, memory, CALC_ABI_VERSION,
                                    nullptr, nullptr, launch_progress);
 #else
@@ -189,10 +201,16 @@ ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
         resources.end();
         return {"TEST PACKAGE REJECTED"};
     }
+    // The SD package can change since the catalog scan. The verified package
+    // owns the launch lease. Restricted fixtures acquire it only after admission.
+    connectivity.apply(prepared.package.startup_flags);
     const CalcResult service_result = session.begin(prepared.package);
     std::printf("stage2 services=%d resources=%u\n", static_cast<int>(service_result),
                 static_cast<unsigned>(prepared.package.resource_count));
-    if (service_result != CALC_OK) return {"APP SERVICES NOT READY"};
+    if (service_result != CALC_OK) {
+        arena.cleanup_pending(!session.restore());
+        return {"APP SERVICES NOT READY"};
+    }
     // Refresh after SD validation and service binding before handing the stack off.
     watchdog_update();
     const auto placement = prepared.placement;
@@ -214,6 +232,7 @@ ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
              return static_cast<decltype(session)*>(context)->restore();
          }});
     faults.end_application();
+    arena.cleanup_pending(!session.restore() || result.status == app::RunStatus::cleanup_failed);
     watchdog_update();
     std::printf("stage2 returned status=%u app=%d\n", static_cast<unsigned>(result.status),
                 static_cast<int>(result.application_result));
@@ -283,10 +302,19 @@ void draw_key(calc::hal::Display& display, const calc::hal::KeyEvent& event) {
 
 void draw_battery(calc::hal::Display& display, const calc::hal::BatteryState& battery) {
     char message[32]{};
-    std::snprintf(message, sizeof(message), "BATTERY %u PCT %s", battery.percent,
-                  battery.charging ? "CHG" : "BAT");
+    using Status = calc::hal::BatteryState::Status;
+    const char* label = "BATTERY ESTIMATE UNAVAILABLE";
+    if (battery.status == Status::valid) {
+        std::snprintf(message, sizeof(message), "BATTERY %u PCT %s", battery.percent,
+                      battery.charging ? "CHG" : "BAT");
+        label = message;
+    } else if (battery.status == Status::absent) {
+        label = "NO BATTERY";
+    } else if (battery.status == Status::settling) {
+        label = "BATTERY ESTIMATING";
+    }
     display.fill_rectangle(16, 282, 288, 22, calc::hal::colors::black);
-    display.draw_text(28, 287, message, calc::hal::colors::muted,
+    display.draw_text(28, 287, label, calc::hal::colors::muted,
                       calc::hal::colors::black, 1);
 }
 
@@ -819,7 +847,9 @@ int picoos_shell_main() {
         ? new(std::nothrow) calc::hal::AccessoryGpio : nullptr;
     if(gpio_accessory)application_services.set_accessory(gpio_accessory->api(),gpio_accessory,
         [](void* p){return static_cast<calc::hal::AccessoryGpio*>(p)->reclaim();});
-    application_services.set_datagram_provider(wired_active ? &wired_backend : nullptr);
+    static calc::app::LocalDatagrams local_datagrams(wired_active ? &wired_backend : nullptr,
+        wireless_ready && !wired_only_test ? &network_time : nullptr);
+    application_services.set_datagram_provider(wired_active || (wireless_ready && !wired_only_test) ? &local_datagrams : nullptr);
 #if defined(PICOOS_BLUETOOTH_DATA_VALIDATION)
     static calc::app::bluetooth::DataTransport bluetooth_data(bluetooth_manager);
     static calc::app::bluetooth::HidTransport bluetooth_hid(bluetooth_manager);
@@ -868,6 +898,15 @@ int picoos_shell_main() {
                                  persistent_flash_mutation_enabled,
                                  network_time.wifi_settings(), application_services.api()->display);
     launcher.set_storage_available(storage_ready);
+    if (display_ready) keyboard.set_battery_popup_handler([] {
+        calc::hal::BatteryState battery{};
+        static_cast<void>(keyboard.read_battery(battery));
+        calc::app::show_battery_popup(display,battery,[]{ keyboard.wait_for_battery_popup(); });
+    });
+    keyboard.set_lcd_shortcut_handler([](int direction) {
+        const auto value = calc::settings::adjust_lcd_brightness(os_settings.lcd_brightness, direction);
+        if (keyboard.set_lcd_backlight(value)) launcher.set_shortcut_brightness(value, usb_files.active());
+    });
     if(everyday_firmware)launcher.set_ethernet_settings(ethernet_settings.interface());
     bool catalog_startup_ready = launcher.open_root();
     sleep_ms(800);
@@ -884,6 +923,8 @@ int picoos_shell_main() {
 
     watchdog_enable(8'000, true);
     absolute_time_t next_battery_refresh = make_timeout_time_ms(0);
+    calc::hal::BatteryState displayed_battery{};
+    bool battery_row_drawn = false;
     absolute_time_t next_resource_report = make_timeout_time_ms(resource_report_ms);
     calc::power::IdleBacklight backlight_power;
     backlight_power.configure(os_settings.dim_timeout_seconds, time_us_64() / 1'000U);
@@ -891,7 +932,7 @@ int picoos_shell_main() {
     calc::app::ForegroundSuspend foreground_suspend{keyboard,os_settings,backlight_power,
         network_maintenance,network_background,usb_files};
     calc::app::StandbyServices standby_services{network_time,network_worker,tcp_router,
-        wired_backend,bluetooth_manager,smb_client,audio,network_maintenance,wireless_ready};
+        wired_backend,bluetooth_manager,smb_client,audio,network_maintenance,local_datagrams,wireless_ready};
     foreground_suspend.display=&display;
     foreground_suspend.standby=&standby_services;
     foreground_suspend.status_led=&status_led;
@@ -908,6 +949,7 @@ int picoos_shell_main() {
     DiagnosticsPage diagnostics_page = DiagnosticsPage::system;
     bool usb_catalog_preserved = false;
     const auto close_usb_view = [&]() {
+        launcher.finish_deferred_brightness_save();
         if (usb_catalog_preserved && !usb_file_store.catalog_refresh_needed()) {
             launcher.draw_catalog_status(safe_mode ? "SAFE MODE" : nullptr);
         } else {
@@ -1163,6 +1205,7 @@ int picoos_shell_main() {
                 if (fixture != nullptr && select_application_network() == CALC_OK) {
                     status = run_validation_fixture(*fixture, application_flash.storage(),
                         application_services, fault_manager, keyboard, application_files, package_resources,
+                        wired_backend,network_time,bluetooth_manager,os_settings.tcp_route,
                         CALC_LAUNCH_FLAG_AUTOMATED_TEST).message;
                 } else status = "TEST PACKAGE NOT FOUND OR IDENTITY CONFLICT";
             }
@@ -1192,7 +1235,10 @@ int picoos_shell_main() {
         calc::hal::KeyEvent sampled{};
         const bool raw_diagnostics = showing_diagnostics &&
             diagnostics_page == DiagnosticsPage::system;
+        const auto previous_lcd = os_settings.lcd_brightness;
         const bool polled = keyboard_ready && keyboard.poll(event, raw_diagnostics ? &sampled : nullptr);
+        if (previous_lcd != os_settings.lcd_brightness && !usb_files.active() && !showing_diagnostics)
+            launcher.refresh_lcd_setting();
         if (sampled.state != calc::hal::KeyState::none) {
             draw_key(display, sampled);
             std::printf("keyboard_raw code=%02X state=%u timestamp_ms=%lu\n",
@@ -1224,6 +1270,8 @@ int picoos_shell_main() {
                                 wired_only_test ? "disabled-for-wired-test" : wireless_ready ? "ready" : "failed", storage_message,
                                 safe_mode ? "yes" : "no");
                     print_recovery_status();
+                    battery_row_drawn = false;
+                    next_battery_refresh = make_timeout_time_ms(0);
                     draw_diagnostics(display, display_ready, keyboard_ready, wireless_ready,
                                      storage_ready, storage_message, boot_fault, keyboard.controller_build_id());
                 } else {
@@ -1245,6 +1293,8 @@ int picoos_shell_main() {
                                            wired_backend.available(), wired_link_known,
                                            wired_link_up);
                 } else {
+                    battery_row_drawn = false;
+                    next_battery_refresh = make_timeout_time_ms(0);
                     draw_diagnostics(display, display_ready, keyboard_ready, wireless_ready,
                                      storage_ready, storage_message, boot_fault, keyboard.controller_build_id());
                 }
@@ -1277,7 +1327,8 @@ int picoos_shell_main() {
                                 ? ValidationRunResult{"NETWORK CLEANUP FAILED"}
                                 : run_validation_fixture(*selected,
                                 application_flash.storage(), application_services, fault_manager,
-                                keyboard, application_files, package_resources);
+                                keyboard, application_files, package_resources,
+                                wired_backend,network_time,bluetooth_manager,os_settings.tcp_route);
                             if (result.returned) launcher.record_returned_launch();
                             std::printf("stage2 network after wifi=%s time_state=%u\n",
                                 network_time.wifi_ready() ? "up" : "down",
@@ -1290,6 +1341,9 @@ int picoos_shell_main() {
 #endif
                         }
                     }
+#ifdef PICOOS_OTA
+                    launcher.finish_update_launch();
+#endif
                 }
             }
             if (event.state == calc::hal::KeyState::pressed &&
@@ -1315,9 +1369,15 @@ int picoos_shell_main() {
         if (refresh_status) {
             if (!showing_diagnostics) launcher.refresh_clock();
             calc::hal::BatteryState battery{};
-            if (keyboard_ready && showing_diagnostics && diagnostics_page == DiagnosticsPage::system &&
-                keyboard.read_battery(battery)) {
-                draw_battery(display, battery);
+            if (showing_diagnostics && diagnostics_page == DiagnosticsPage::system) {
+                if (keyboard_ready) (void)keyboard.read_battery(battery);
+                if (!battery_row_drawn || displayed_battery.status != battery.status ||
+                    (battery.status == calc::hal::BatteryState::Status::valid &&
+                     (displayed_battery.percent != battery.percent || displayed_battery.charging != battery.charging))) {
+                    draw_battery(display, battery);
+                    displayed_battery = battery;
+                    battery_row_drawn = true;
+                }
             }
             if (showing_diagnostics && diagnostics_page == DiagnosticsPage::wired &&
                 wired_active) {

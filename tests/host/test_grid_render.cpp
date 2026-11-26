@@ -303,6 +303,15 @@ int main() {
     // Scroll one row each way: first body write follows the newly exposed edge;
     // number and area of fills match, independent of direction.
     require(fine.focus(area.id()),"restore textarea focus"); fine_paint();
+    require(area.assign("one two three four five six\n\nnext"),"selection render fixture"); fine_paint();
+    auto extend = key(CALC_KEY_LEFT);
+    extend.modifiers = CALC_INPUT_MODIFIER_SHIFT;
+    for (unsigned n=0; n<19; ++n) {
+        static_cast<void>(fine.handle(extend)); fine_paint();
+    }
+    extend.key = CALC_KEY_RIGHT;
+    static_cast<void>(fine.handle(extend)); fine_paint();
+    static_cast<void>(fine.handle(text('x'))); fine_paint();
     require(area.assign("aaa\nbbb\nccc\nddd\neee\nfff\nggg\nhhh"),"scroll fixture"); fine_paint();
     for (unsigned n=0;n<5;++n) { static_cast<void>(fine.handle(key(CALC_KEY_UP))); fine_paint(); }
     require(!fine_screen.rectangles.empty() && fine_screen.rectangles.front().y == 12,"upward area scroll starts at top row");

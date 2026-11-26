@@ -350,6 +350,7 @@ private:
     [[nodiscard]] Action handle_edit(const CalcInputEvent& event) {
         switch (event.key) {
             case CALC_KEY_BACK:
+                if (editor_.handle(event) == Action::handled) return Action::handled;
                 cancel_edit();
                 return Action::handled;
             case CALC_KEY_TAB:

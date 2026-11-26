@@ -141,10 +141,14 @@ void verify_data_grid(const calc::sdk::Canvas& canvas, DisplayState& display) {
     draft_only(character('4'));
     draft_only(key(CALC_KEY_END));
     draft_only(character('5'));
+    draft_only(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_CONTROL));
+    draft_only(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_CONTROL));
     draft_only(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT));
+    draft_only(key(CALC_KEY_BACK)); // Dismiss the selection while keeping the draft open.
     draft_only(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_SHIFT));
+    draft_only(character('6'));
     require(form.handle(key(CALC_KEY_CONFIRM)).action == Action::changed &&
-                !grid.editing() && table.cells[2][1] == "4235" &&
+                !grid.editing() && table.cells[2][1] == "4236" &&
                 table.writes == writes_before_jumps + 1U &&
                 grid.selected_cell() == DataGridCell{3U, 1U},
             "only Enter commits the endpoint-edited value exactly once");
@@ -378,12 +382,12 @@ int main() {
                 unicode.handle(key(CALC_KEY_RIGHT)) == calc::ui::Action::handled &&
                 unicode.handle(key(CALC_KEY_DELETE)) == calc::ui::Action::changed &&
                 unicode.text() == "ab", "Home and Delete remove one whole symbol at the caret");
-    require(unicode.handle(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_SHIFT)) == calc::ui::Action::handled &&
+    require(unicode.handle(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_CONTROL)) == calc::ui::Action::handled &&
                 unicode.handle(character('c')) == calc::ui::Action::changed && unicode.text() == "abc",
-                "Shift Right moves to the end without selecting");
-    require(unicode.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT)) == calc::ui::Action::handled &&
+                "Ctrl Right moves to the end without selecting");
+    require(unicode.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_CONTROL)) == calc::ui::Action::handled &&
                 unicode.handle(character('x')) == calc::ui::Action::changed && unicode.text() == "xabc",
-                "Shift Left moves to the beginning");
+                "Ctrl Left moves to the beginning");
     require(unicode.handle(key(CALC_KEY_END)) == calc::ui::Action::handled &&
                 unicode.handle(key(CALC_KEY_DELETE)) == calc::ui::Action::ignored,
                 "End then Delete at end is harmless");
@@ -391,14 +395,40 @@ int main() {
     require(wrapped.handle(key(CALC_KEY_HOME)) == calc::ui::Action::handled && wrapped.cursor() == 3U &&
                 wrapped.handle(key(CALC_KEY_DELETE)) == calc::ui::Action::changed && wrapped.text() == "ab\ncd",
                 "multiline Home targets the logical line and Delete preserves UTF-8");
-    require(wrapped.handle(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_SHIFT)) == calc::ui::Action::handled &&
+    require(wrapped.handle(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_CONTROL)) == calc::ui::Action::handled &&
                 wrapped.cursor() == 5U &&
-                wrapped.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT)) == calc::ui::Action::handled &&
-                wrapped.cursor() == 3U, "multiline shifted arrows jump within the current line");
+                wrapped.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_CONTROL)) == calc::ui::Action::handled &&
+                wrapped.cursor() == 3U, "multiline Ctrl arrows jump within the current line");
     require(wrapped.handle(key(CALC_KEY_LEFT)) == calc::ui::Action::handled &&
                 wrapped.handle(key(CALC_KEY_END)) == calc::ui::Action::handled && wrapped.cursor() == 2U &&
                 wrapped.handle(key(CALC_KEY_DELETE)) == calc::ui::Action::changed && wrapped.text() == "abcd",
                 "forward Delete can join logical lines");
+    using calc::ui::Action;
+    calc::ui::TextBox<5> range{80, {0,0,100,18}};
+    require(range.assign("a\xe2\x8c\x96" "b"), "start with a full UTF-8 text box");
+    static_cast<void>(range.handle(key(CALC_KEY_LEFT)));
+    static_cast<void>(range.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT)));
+    require(range.selection().begin == 1 && range.selection().end == 4, "select one complete symbol backward");
+    auto control_c = character('c');
+    control_c.modifiers = CALC_INPUT_MODIFIER_CONTROL;
+    require(range.handle(control_c) == Action::ignored && range.selection().end == 4 &&
+            range.text() == "a\xe2\x8c\x96" "b", "an unhandled Ctrl shortcut cannot replace selected text");
+    static_cast<void>(range.handle(key(CALC_KEY_RIGHT, CALC_INPUT_MODIFIER_SHIFT)));
+    require(range.selection().empty(), "reversing Shift selection returns to the anchor");
+    static_cast<void>(range.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT)));
+    require(range.handle(character('X')) == Action::changed && range.text() == "aXb",
+            "typing replaces selected bytes at capacity");
+    auto mark = character(' ');
+    mark.modifiers = CALC_INPUT_MODIFIER_CONTROL;
+    static_cast<void>(range.handle(mark));
+    static_cast<void>(range.handle(key(CALC_KEY_LEFT)));
+    require(range.handle(key(CALC_KEY_DELETE)) == Action::changed && range.text() == "ab",
+            "Ctrl+Space then Left selects without inserting a space");
+    require(wrapped.assign("ab\ncd"), "two-line selection fixture");
+    static_cast<void>(wrapped.handle(key(CALC_KEY_HOME)));
+    static_cast<void>(wrapped.handle(key(CALC_KEY_LEFT, CALC_INPUT_MODIFIER_SHIFT)));
+    require(wrapped.handle(key(CALC_KEY_BACKSPACE)) == Action::changed && wrapped.text() == "abcd",
+            "Shift+Left selects a newline and Backspace joins the lines");
     verify_data_grid(canvas, display_state);
     std::cout << "UI control tests passed\n";
     return 0;

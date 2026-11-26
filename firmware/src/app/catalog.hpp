@@ -20,6 +20,7 @@ enum class PackageSummaryStatus : std::uint8_t {
 };
 
 struct AppSummary {
+    std::uint8_t startup_flags{};
     std::array<std::uint8_t, CALC_CAPP_APPLICATION_ID_SIZE> application_id{};
     std::array<char, 33> display_name{};
     std::array<char, 17> version{};

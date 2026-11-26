@@ -735,6 +735,10 @@ typedef struct CalcTcpStreamOpenRequest {
     uint32_t timeout_milliseconds;
 } CalcTcpStreamOpenRequest;
 
+/* Optional, mutually exclusive interface selection for numeric connections. */
+#define CALC_TCP_OPEN_ETHERNET_ONLY 1u
+#define CALC_TCP_OPEN_WIFI_ONLY 2u
+
 typedef struct CalcTcpStreamStatus {
     uint32_t struct_size;
     uint32_t state;
@@ -977,6 +981,7 @@ typedef struct CalcBufferedMemoryApi {
    One foreground socket, explicit Ethernet route; socket 7 remains OS DHCP. */
 #define CALC_UDP_MAX_DATAGRAM 1024u
 #define CALC_NETWORK_INTERFACE_ETHERNET 1u
+#define CALC_NETWORK_INTERFACE_WIFI 2u
 typedef uint32_t CalcUdpHandle;
 typedef struct CalcUdpEndpoint { uint8_t address[4]; uint16_t port; uint16_t reserved; } CalcUdpEndpoint;
 typedef struct CalcUdpInterface {
@@ -984,6 +989,9 @@ typedef struct CalcUdpInterface {
     uint8_t address[4], mask[4], gateway[4], mac[6];
     uint16_t reserved;
 } CalcUdpInterface;
+enum CalcNeighborOperation {
+    CALC_NEIGHBOR_STOP, CALC_NEIGHBOR_START, CALC_NEIGHBOR_REQUEST, CALC_NEIGHBOR_READ
+};
 typedef struct CalcUdpApi {
     uint32_t struct_size; void* context;
     CalcResult (*query)(void*, uint32_t interface_id, CalcUdpInterface*);
@@ -991,6 +999,10 @@ typedef struct CalcUdpApi {
     CalcResult (*send)(void*, CalcUdpHandle, const CalcUdpEndpoint*, const void*, uint32_t bytes);
     CalcResult (*receive)(void*, CalcUdpHandle, CalcUdpEndpoint*, void*, uint32_t capacity, uint32_t* bytes);
     CalcResult (*close)(void*, CalcUdpHandle);
+    /* Optional local IPv4 discovery. Start or end a session by passing
+       operation 1 or 0. Operation 2 requests one on-link address, operation
+       3 reads one observed address/MAC. No raw frame access. */
+    CalcResult (*neighbor)(void*, CalcUdpHandle, uint32_t operation, uint8_t address[4], uint8_t mac[6]);
 } CalcUdpApi;
 
 /* Full USB keyboard state, six simultaneous usages, standard HID modifier bits.
@@ -1292,7 +1304,7 @@ static inline int calc_udp_is_available(const CalcApi* a) {
     return a && a->struct_size >= offsetof(CalcApi, udp)+sizeof(a->udp) &&
         (a->abi_version >> 16u)==0u && a->abi_version>=22u &&
         (a->capabilities & CALC_CAPABILITY_UDP) && a->udp &&
-        a->udp->struct_size >= sizeof(CalcUdpApi) && a->udp->query &&
+        a->udp->struct_size >= offsetof(CalcUdpApi,neighbor) && a->udp->query &&
         a->udp->open && a->udp->send && a->udp->receive && a->udp->close;
 }
 static inline int calc_keyboard_output_is_available(const CalcApi* a) {

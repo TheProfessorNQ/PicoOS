@@ -6,7 +6,7 @@
 #include "app/tcp_stream_provider.hpp"
 #include "app/mainboard_memory.hpp"
 #include "app/validation_features.hpp"
-#include "app/w5500_backend.hpp"
+#include "app/local_datagrams.hpp"
 #include "app/usb_keyboard.hpp"
 
 #include <calc/font5x7.hpp>
@@ -122,7 +122,7 @@ Services::Services(hal::Display& display, hal::Keyboard& keyboard,
     if(api_.keyboard_output)api_.capabilities|=CALC_CAPABILITY_KEYBOARD_OUTPUT;
 }
 
-void Services::set_datagram_provider(W5500Backend* provider){
+void Services::set_datagram_provider(LocalDatagrams* provider){
     datagram_provider_=provider;api_.udp=provider?provider->udp_api():nullptr;
     api_.capabilities&=~CALC_CAPABILITY_UDP;
     if(api_.udp)api_.capabilities|=CALC_CAPABILITY_UDP;

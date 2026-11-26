@@ -2,6 +2,8 @@
 #define CALC_PRINT_RENDERER_HPP
 
 #include <calc/pcl5.hpp>
+#include <calc/ipp_job.hpp>
+#include <calc/pwg_raster.hpp>
 #include <calc/plain_text.hpp>
 #include <calc/postscript.hpp>
 #include <calc/printer.hpp>
@@ -34,11 +36,18 @@ public:
     [[nodiscard]] CalcResult end_page();
     [[nodiscard]] CalcResult finish();
 
+    CalcResult prepare_ipp_prefix(const Profile& profile, uint64_t document_size) {
+        return writer_.emplace<ipp::JobRequest>().build(profile, document_size);
+    }
+    std::span<const uint8_t> prefix() const {
+        const auto* request = std::get_if<ipp::JobRequest>(&writer_);
+        return request ? std::span<const uint8_t>(request->bytes.data(), request->size) : std::span<const uint8_t>{};
+    }
     [[nodiscard]] Language language() const { return language_; }
 
 private:
     using Writer = std::variant<std::monostate, pdf::Writer, postscript::Writer,
-                                pcl5::Writer, plain_text::Writer>;
+                                pcl5::Writer, pwg::Writer, ipp::JobRequest, plain_text::Writer>;
 
     Writer writer_{};
     Language language_{Language::automatic};

@@ -127,7 +127,10 @@ CalcResult HostPrintBackend::transport_open(void* context,
     request.ipv4_address[1] = static_cast<std::uint8_t>(ipv4 >> 16U);
     request.ipv4_address[2] = static_cast<std::uint8_t>(ipv4 >> 8U);
     request.ipv4_address[3] = static_cast<std::uint8_t>(ipv4);
-    request.port = self.port_override_ == 0U ? profile.port : self.port_override_;
+    self.ipp_job_ = calc::print::effective_language(profile) == calc::print::Language::pwg_raster;
+    self.reply_ = {};
+    self.reply_deadline_ = 0;
+    request.port = self.port_override_ ? self.port_override_ : (self.ipp_job_ ? profile.ipp_port : profile.port);
     request.timeout_milliseconds = 5'000U;
     freeaddrinfo(addresses);
     return self.stream_.open(request, self.stream_handle_);
@@ -156,7 +159,18 @@ CalcResult HostPrintBackend::transport_write(void* context, const void* data,
 }
 
 CalcResult HostPrintBackend::transport_finish(void* context) {
-    const auto& self = *static_cast<HostPrintBackend*>(context);
+    auto& self = *static_cast<HostPrintBackend*>(context);
+    if (self.ipp_job_) {
+        if (!self.reply_deadline_) self.reply_deadline_ = GetTickCount64() + 15000;
+        if (GetTickCount64() >= self.reply_deadline_) return CALC_ERROR_TIMEOUT;
+        std::array<uint8_t, 512> data{};
+        size_t received{};
+        const auto result = self.stream_.read(self.stream_handle_,data.data(),data.size(),received);
+        if (result != CALC_OK) return result;
+        if (!received) return CALC_ERROR_IO;
+        self.reply_.feed({data.data(),received});
+        return self.reply_.result();
+    }
     return self.stream_handle_ == CALC_INVALID_TCP_STREAM_HANDLE
         ? static_cast<CalcResult>(CALC_ERROR_INVALID_STATE) : CALC_OK;
 }

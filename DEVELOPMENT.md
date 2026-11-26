@@ -736,3 +736,7 @@ No dependency version changed. The ordinary engineering flash ceiling is now
 1141 KiB; controller-maintenance/BLE-data candidates use1150 KiB. They retain the unchanged
 1152 KiB hard boundary, journal, Bluetooth banks and application allocations.
 
+
+### Build and publish signed standard-board updates
+
+The publishing PC uses PowerShell 7, Git Credential Manager, the pinned build environment, and its Windows CNG signing key. Run scripts/build-ota.ps1 for a release candidate. See [Recovery and Update](docs/RECOVERY_AND_UPDATE.md) for provisioning, publishing Preview and promoting Stable.

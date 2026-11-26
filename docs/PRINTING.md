@@ -1,5 +1,30 @@
 # PicoOS Documents and Network Printing
 
+## Canon discovery and IPP raster printing (2026-11-26)
+
+Settings recognizes Canon's `_canon-chmp._tcp` announcement alongside the
+standard printer services. It uses an advertised plain IPP queue when present.
+For a CHMP-only announcement it queries port 631 at `/ipp/print`. CHMP
+identifies the device. Print-Job goes to the queue that answered the capability
+query. Discovered printers without a usable output format appear as
+`UNSUPPORTED` and cannot become the default. An IPPS-only service requires
+another usable transport to print with this release.
+
+The resident Print API accepts the same page commands from apps. For a PWG
+Raster printer it stages a compressed raster stream on SD and submits it as
+`image/pwg-raster` in an IPP Print-Job. The OS checks the printer's response
+before reporting success. This confirms job acceptance. Paper output is a
+separate check. A failed submission is never automatically repeated.
+
+The renderer draws one point-high strip at a time and expands it to the selected
+printer resolution. It supports Letter, Legal and A4, sRGB and grayscale,
+and up to 88 drawing commands and 1,536 UTF-8 text bytes per page. Exceeding
+the page budget returns a capacity error. The user's TR7020a reported JPEG,
+URF, PWG Raster and generic octet-stream. Only PWG Raster qualifies it for
+printing in PicoOS. Physical acceptance on that printer is pending.
+
+## Earlier hardware evidence
+
 **Current activation (2026-11-20):** Wi-Fi printing is enabled in everyday
 F959C76A alongside SMB and existing Ethernet support. The complete SMB matrix
 passes, and print capture before/after everyday integration matches the accepted
@@ -80,17 +105,15 @@ does not negate evidence from other probes in the same scan. Windows sockets
 bind to an active Wi-Fi interface and accept only the connected printer peer.
 
 PicoOS owns printer discovery, profiles, capabilities, job conversion, Wi-Fi,
-TCP port 9100, retries, cancellation, and cleanup. Applications describe pages
+IPP and raw TCP transports, cancellation, and cleanup. Applications describe pages
 through a semantic document service; they do not open printer sockets, choose a
 printer language, parse IPP, or receive network credentials.
 
 Printing is Wi-Fi-only. The W5500 accessory and ABI 0.12 diagnostic TCP stream
 are not printer transports and must not be used as an automatic fallback.
 
-Port 9100 is the only planned job-transmission protocol. IPP, mDNS/DNS-SD, PJL,
-SNMP, and bounded port probes may identify a printer and its capabilities, but
-PicoOS will not submit jobs over IPP, LPR/LPD, SMB printer sharing, or WSD in the
-initial implementation.
+PDF, PostScript, PCL5e and plain text use the raw TCP service on port 9100.
+PWG Raster uses the saved IPP queue and port.
 
 ## Implemented foundation
 
@@ -144,17 +167,15 @@ initial implementation.
   PDF/PostScript/PCL5e/plain-text support, Letter/Legal/A4, color, duplex, and
   resolution. It never sends a print operation.
 - The Windows scanner uses active Wi-Fi interfaces only. It asks for
-  `_pdl-datastream`, `_ipp`, and `_ipps`, follows only returned instances/hosts,
-  requires IPP identity plus a successful live port-9100 probe, and saves only
-  profiles with a recognized page language. One discovered printer becomes the
-  default automatically. Ethernet interfaces and W5500 are never considered.
+  `_pdl-datastream`, `_ipp`, `_ipps`, and `_canon-chmp` and follows returned
+  instances and hosts. Raw and IPP eligibility are evaluated independently.
   A real scan on 2026-11-06 received the user's printer advertisements, queried
   its IPP capabilities, confirmed port 9100, and durably saved one default
   profile in about 2.5 seconds.
 - The production device scanner now follows the same evidence policy through
   raw lwIP: join the mDNS multicast group, collect bounded PTR/SRV/TXT/A facts,
-  live-probe port 9100, query IPP/2.0 over port 631, merge only valid profiles,
-  and make a sole result the default. It feeds the watchdog during bounded
+  live-probe port 9100, query the IPP endpoint and merge discovered profiles.
+  A sole printable result may become the default. It feeds the watchdog during bounded
   waits, uses static resident packet workspaces rather than shell stack, and
   performs no subnet sweep. Initial questions request unicast replies (RFC 6762
   section 5.4); one multicast retry after one second retains multicast reception
@@ -206,9 +227,7 @@ preferred resolution, discovery evidence, and last-seen time. Unknown facts
 remain automatic; users should not have to transcribe a printer's technical
 settings.
 
-Discovery should combine evidence rather than declaring every open 9100 socket
-a printer. The initial confidence rule requires raw-print service plus a
-descriptive printer service such as IPP/IPPS. PJL and optional read-only SNMP
+Discovery starts from a printer-service announcement. IPP and optional read-only SNMP
 queries can then refine language, model, paper, duplex, and color support. A
 profile remains usable while a printer is offline; rediscovery updates it when
 the printer returns.
@@ -221,8 +240,9 @@ from the stored profile:
 
 1. direct PDF when the printer accepts PDF on port 9100;
 2. streamed PostScript when advertised;
-3. bounded monochrome PCL5e rule/vector-glyph output;
-4. a documented plain-text degradation for text-only reports.
+3. PWG Raster over IPP;
+4. bounded monochrome PCL5e rule/vector-glyph output;
+5. plain text for text-only reports.
 
 This avoids converting an already-written PDF on the RP2350. The target format
 is chosen before drawing, and output is generated once as the app submits page

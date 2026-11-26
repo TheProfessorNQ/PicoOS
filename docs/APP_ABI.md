@@ -1124,3 +1124,10 @@ The automated-test launch flag asks a conformance app to render one deterministi
 
 frame and return. It does not change production lifecycle semantics.
 
+## Local interface discovery
+
+The optional tail of `CalcUdpApi` exposes `neighbor`. Check the table size and callback pointer before use. With an open W5500 UDP handle, `CALC_NEIGHBOR_START` temporarily claims socket 0. `REQUEST` issues an ARP request for one eligible address on the configured local subnet. `READ` returns an observed sender IPv4/MAC pair. A zero IPv4 address represents an unaddressed sender. `WOULD_BLOCK` is retryable and `NOT_FOUND` means an unrelated frame was consumed. `STOP` releases socket 0 for foreground TCP. Closing UDP or returning from the app releases the session. The OS owns the frame format and socket registers.
+
+The Wi-Fi interface ID opens a receive-only BOOTP listener on port 67 and holds a radio lease. Poll interface status while the station joins. Receive installs the UDP listener on the station netif, and checks link generation. Neighbor requests use lwIP ARP and reads return entries observed in that interface's ARP cache. Close, app exit or standby releases queued packets, socket, and radio lease. Each handle belongs to its selected interface.
+
+Numeric TCP opens may set `CALC_TCP_OPEN_ETHERNET_ONLY` or `CALC_TCP_OPEN_WIFI_ONLY` for interface-scoped diagnostics. An empty flags field retains the normal route selection. A foreground app must end W5500 neighbor collection before making a TCP connection.

@@ -1,6 +1,6 @@
 # D&D Companion
 
-Version 0.3.2 for the standard Pico 2 W. Install `dice-roller.capp` over the
+Version 0.3.8 for the standard Pico 2 W. Install `dice-roller.capp` over the
 old file at the same SD location. The launcher displays D&D Companion with
 the original D20 icon. Its application ID, dice history and color preference
 carry over.
@@ -25,15 +25,15 @@ of the library. To regenerate the two resources, run
 
 ## Dice Roller
 
-Rolling dice shows a short animated toss before revealing the saved result. Up to six dice animate together; larger pools retain their full results in Details. Arithmetic-only expressions display immediately.
+Up to five dice animate together. For six or more, one large die represents the most common die type across the whole expression. A D20 wins a tie for first. Other ties are resolved randomly with equal odds for each leading type. Every face is saved and available in Details. Arithmetic-only expressions display immediately.
  Type in the
 focused field at the bottom and press Enter. Enter rolls the expression again;
 editing and invalid input preserve the field for correction.
 
 | Control | Action |
 |---|---|
-| F1 / F2 / F3 | Fill 1D20 / 1D6 / 1D8 |
-| F4 / F5 / F6 | Fill 1D10 / 1D12 / 1D4 |
+| F1 / F2 / F3 | Roll 1D20 / 1D6 / 1D8 |
+| F4 / F5 / F6 | Roll 1D10 / 1D12 / 1D4 |
 | F7 | Browse the last 20 unique commands |
 | F8 | Full details of the current roll |
 | F9 or ? | Examples, syntax and controls; ? is intercepted before editing |
@@ -44,7 +44,8 @@ editing and invalid input preserve the field for correction.
 | F10 | Resident global exit |
 
 F6-F9 use the keyboard's green function-key labels (sticky Shift supported).
-Hotkeys fill a single die; they do not roll until Enter. D100 and other dice can
+Each die shortcut or matching button rolls once and leaves its expression in
+the focused field. Edit it or press Enter to roll again. D100 and other dice can
 be entered directly. The red launcher icon is a D20 with 20 on its front face.
 
 Examples: `1D6+3D4`, `3D20`, `(2D4+3D8)/2`, `MAX(2D20)`, `MIN(3D6)`,
@@ -69,7 +70,8 @@ Examples: `1D6+3D4`, `3D20`, `(2D4+3D8)/2`, `MAX(2D20)`, `MIN(3D6)`,
   by the user and specified in the [official D&D rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/introduction).
 - COLOR offers Ruby, Sapphire, Emerald, Amethyst, Amber and Slate. The first die
   of each side count uses the chosen scheme; each later die of that type draws
-  uniformly from the other five. Thus D20+D6+D6 uses the chosen color twice,
+  uniformly from the other five among the individual dice drawn on screen.
+  The large representative die uses the chosen scheme. Thus D20+D6+D6 uses the chosen color twice,
   then a backup color. Both percentile dice are physically D10s, so their colors
   differ. Random color assignment occurs after numeric evaluation and is stored
   with the result; painting and history inspection consume no randomness.
@@ -110,9 +112,9 @@ the repository's pre-final policy and is rejected without overwriting it. Invali
 incompatible history is preserved untouched and the UI explains session-only
 operation. Failed writes retain rolls in the current session and report failure.
 
-Randomness comes from the optional resident secure-random service. Bounded
-rejection sampling avoids modulo bias; errors are visible with no predictable
-fallback. Syntax validation precedes entropy consumption. The app uses no heap,
+Faces and colors share 24-byte blocks from the resident secure-random service.
+Each refill gives PicoOS a chance to handle F10. An interrupted roll leaves the
+previous result and history intact. D4 takes exactly two bits. A D20 starts with five bits, and a choice among five colors starts with three. Out-of-range samples retain their remaining possibilities and draw more bits until an unbiased result is available, subject to the retry limit. Unused bits carry over between rolls while Dice Roller stays open. Syntax validation precedes entropy consumption. The app uses no heap,
 PSRAM, new dependency, ABI change or firmware modification. Its 32 KiB stack
 includes an explicit allowance for bounded parser recursion and OS calls.
 

@@ -1,5 +1,6 @@
 #include "app/wifi_printer_discovery.hpp"
 #include "app/faults.hpp"
+#include "hal/application_ram.hpp"
 
 #include <calc/ipp.hpp>
 #include <calc/mdns.hpp>
@@ -18,7 +19,6 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -210,7 +210,7 @@ bool collect_mdns(ScanState& scan) {
     constexpr std::array services{
         std::string_view{"_pdl-datastream._tcp.local"},
         std::string_view{"_ipp._tcp.local"},
-        std::string_view{"_ipps._tcp.local"}};
+        std::string_view{"_ipps._tcp.local"}, std::string_view{"_canon-chmp._tcp.local"}};
     if (ready) ready = send_mdns_query(socket, group, services,
                                        calc::mdns::RecordType::pointer);
     cyw43_arch_lwip_end();
@@ -330,21 +330,20 @@ void close_tcp(ScanState& scan) {
     scan.connected.store(false, std::memory_order_release);
 }
 
-// Scan scratch is needed only while this serialized worker operation runs.
-// Return it to the libc heap for SMB and other OS work after every exit path.
+// Only the launcher can start this scan. The linker reserves the app arena
+// above the resident heap; no contiguous libc allocation is required.
 class ScanLease {
 public:
     explicit ScanLease(ScanState& scan) : scan_(scan) {
-        void* memory = std::malloc(sizeof(ScanBuffers));
-        if (memory != nullptr)
-            scan_.buffers = std::construct_at(static_cast<ScanBuffers*>(memory));
+        static_assert(sizeof(ScanBuffers) <= CALC_CAPP_SRAM_CODE_LIMIT_V0 - CALC_CAPP_APP_RAM_ADDRESS_V0);
+        static_assert(CALC_CAPP_APP_RAM_ADDRESS_V0 % alignof(ScanBuffers) == 0);
+        scan_.buffers = std::construct_at(reinterpret_cast<ScanBuffers*>(CALC_CAPP_APP_RAM_ADDRESS_V0));
     }
     ~ScanLease() {
         const FaultActivityScope evidence(FaultActivity::printer_cleanup);
-        if (scan_.buffers == nullptr) return;
         close_tcp(scan_);
         std::destroy_at(scan_.buffers);
-        std::free(scan_.buffers);
+        std::memset(static_cast<void*>(scan_.buffers), 0, sizeof(ScanBuffers));
         scan_.buffers = nullptr;
         scan_.cancelled = nullptr;
     }
@@ -459,22 +458,6 @@ bool wait_for_response(ScanState& scan) {
            scan.response_size.load(std::memory_order_acquire) != 0U;
 }
 
-std::size_t find_http_body(const std::span<const std::uint8_t> response) {
-    constexpr std::array<std::uint8_t, 4U> marker{'\r', '\n', '\r', '\n'};
-    const auto found = std::search(response.begin(), response.end(),
-                                   marker.begin(), marker.end());
-    return found == response.end()
-        ? response.size() : static_cast<std::size_t>(found - response.begin()) + marker.size();
-}
-
-bool http_ok(const std::span<const std::uint8_t> response, const std::size_t body) {
-    if (body == response.size()) return false;
-    const std::string_view header(reinterpret_cast<const char*>(response.data()), body);
-    const std::size_t end = header.find("\r\n");
-    return end != std::string_view::npos &&
-           header.substr(0U, end).find(" 200 ") != std::string_view::npos;
-}
-
 template <std::size_t Size>
 void replace_text(std::array<char, Size>& destination,
                   const std::array<char, Size>& source) {
@@ -487,6 +470,8 @@ void apply_capabilities(calc::print::Profile& profile,
     replace_text(profile.display_name, capabilities.display_name);
     replace_text(profile.model, capabilities.model);
     profile.languages |= capabilities.languages;
+    profile.pwg_dpi = capabilities.pwg_dpi;
+    profile.pwg_gray = capabilities.pwg_gray;
     profile.paper_sizes |= capabilities.paper_sizes;
     profile.features |= capabilities.features;
     if (capabilities.resolution_dpi != 0U)
@@ -494,20 +479,13 @@ void apply_capabilities(calc::print::Profile& profile,
 }
 
 bool query_ipp(ScanState& scan,
-               const calc::print::mdns_discovery::Candidate& candidate,
+               calc::print::mdns_discovery::Candidate& candidate,
                calc::ipp::Capabilities& capabilities) {
-    std::array<std::array<char, 80U>, 4U> path_storage{};
     std::array<std::string_view, 4U> paths{};
     std::size_t path_count{};
-    const std::string_view advertised(candidate.ipp_resource.data());
-    if (!advertised.empty() && advertised.size() + (advertised.front() == '/' ? 0U : 1U) <
-                                   path_storage[0].size()) {
-        std::size_t offset{};
-        if (advertised.front() != '/') path_storage[0][offset++] = '/';
-        std::copy(advertised.begin(), advertised.end(), path_storage[0].begin() +
-                  static_cast<std::ptrdiff_t>(offset));
-        paths[path_count++] = {path_storage[0].data(), offset + advertised.size()};
-    }
+    if (!candidate.profile.ipp_port) return false;
+    const auto advertised = candidate.profile.ipp_path();
+    if (!advertised.empty()) paths[path_count++] = advertised;
     for (const std::string_view fallback : {std::string_view{"/ipp/print"},
                                             std::string_view{"/ipp/printer"},
                                             std::string_view{"/"}}) {
@@ -519,10 +497,10 @@ bool query_ipp(ScanState& scan,
 
     const std::string_view host = candidate.profile.host_text();
     for (std::size_t path_index = 0U; path_index < path_count; ++path_index) {
-        if (!open_tcp(scan, candidate.address, 631U)) return false;
+        if (!open_tcp(scan, candidate.address, candidate.profile.ipp_port)) return false;
         std::array<char, 400U> uri{};
-        const int uri_length = std::snprintf(uri.data(), uri.size(), "ipp://%.*s%.*s",
-            static_cast<int>(host.size()), host.data(),
+        const int uri_length = std::snprintf(uri.data(), uri.size(), "ipp://%.*s:%u%.*s",
+            static_cast<int>(host.size()), host.data(), static_cast<unsigned>(candidate.profile.ipp_port),
             static_cast<int>(paths[path_index].size()), paths[path_index].data());
         if (uri_length <= 0 || static_cast<std::size_t>(uri_length) >= uri.size()) {
             close_tcp(scan);
@@ -537,24 +515,22 @@ bool query_ipp(ScanState& scan,
         }
         const int header_size = std::snprintf(
             scan.buffers->probe.http_header.data(), scan.buffers->probe.http_header.size(),
-            "POST %.*s HTTP/1.1\r\nHost: %.*s\r\nContent-Type: application/ipp\r\n"
+            "POST %.*s HTTP/1.1\r\nHost: %.*s:%u\r\nContent-Type: application/ipp\r\n"
             "Content-Length: %u\r\nConnection: close\r\n\r\n",
             static_cast<int>(paths[path_index].size()), paths[path_index].data(),
-            static_cast<int>(host.size()), host.data(), static_cast<unsigned>(request_size));
+            static_cast<int>(host.size()), host.data(), static_cast<unsigned>(candidate.profile.ipp_port),
+            static_cast<unsigned>(request_size));
         const bool header_valid = header_size > 0 &&
             static_cast<std::size_t>(header_size) < scan.buffers->probe.http_header.size();
         const bool sent = header_valid &&
             send_all(scan, scan.buffers->probe.http_header.data(), static_cast<std::size_t>(header_size)) &&
             send_all(scan, scan.buffers->probe.ipp_request.data(), request_size);
         const bool received = sent && wait_for_response(scan);
-        const std::size_t response_size = scan.response_size.load(std::memory_order_acquire);
-        const std::span<const std::uint8_t> response(scan.buffers->probe.http_response.data(), response_size);
-        const std::size_t body = find_http_body(response);
-        const bool parsed = received && http_ok(response, body) &&
-            calc::ipp::parse_get_printer_attributes(response.subspan(body), capabilities) ==
-                calc::ipp::ParseError::none;
-        close_tcp(scan);
-        if (parsed) return true;
+        close_tcp(scan); // detach the receive callback before decoding in place
+        const size_t received_size = scan.response_size.load(std::memory_order_acquire);
+        const bool parsed = received && calc::ipp::parse_http_attributes(
+            std::span(scan.buffers->probe.http_response).first(received_size), capabilities) == calc::ipp::ParseError::none;
+        if (parsed) return candidate.profile.set_ipp_endpoint(candidate.profile.ipp_port, paths[path_index]);
     }
     return false;
 }
@@ -631,7 +607,8 @@ std::uint32_t query_interpreters(ScanState& scan,
 }  // namespace
 
 CalcResult WifiPrinterDiscovery::scan(const std::atomic_bool& cancelled) {
-    if (state.buffers != nullptr) return CALC_ERROR_RESOURCE_BUSY;
+    const hal::ApplicationRamLease arena(hal::ApplicationRamLease::Use::launcher);
+    if (!arena) return CALC_ERROR_RESOURCE_BUSY;
     state.stats = {};
     state.qualified = {};
     NetworkTime::Lease radio;
@@ -639,7 +616,6 @@ CalcResult WifiPrinterDiscovery::scan(const std::atomic_bool& cancelled) {
     const auto ready=network_.wait_ready(&cancelled);if(ready!=CALC_OK)return ready;
     FaultActivityScope evidence(FaultActivity::printer_allocate);
     const ScanLease lease(state);
-    if (state.buffers == nullptr) return CALC_ERROR_OUT_OF_MEMORY;
     state.cancelled = &cancelled;
     evidence.set(FaultActivity::printer_mdns);
     if (!collect_mdns(state)) return CALC_ERROR_IO;
@@ -665,10 +641,8 @@ CalcResult WifiPrinterDiscovery::scan(const std::atomic_bool& cancelled) {
         if (state.stopping()) return CALC_ERROR_CANCELLED;
         auto& candidate = state.candidates[index];
         evidence.set(FaultActivity::printer_raw);
-        if (!open_tcp(state, candidate.address, print::raw_tcp_port)) {
-            ++stats.raw_probe_failures;
-            continue;
-        }
+        const bool raw_open = open_tcp(state, candidate.address, print::raw_tcp_port);
+        if (!raw_open) ++stats.raw_probe_failures;
         close_tcp(state);
         ipp::Capabilities capabilities{};
         evidence.set(FaultActivity::printer_ipp);
@@ -684,7 +658,8 @@ CalcResult WifiPrinterDiscovery::scan(const std::atomic_bool& cancelled) {
         }
         std::printf("printer interpreters host=%s languages=0x%lx\n",
                     candidate.profile.host.data(), static_cast<unsigned long>(interpreter_languages));
-        candidate.profile.evidence |= print::evidence_raw_port;
+        if (raw_open) candidate.profile.evidence |= print::evidence_raw_port;
+        else candidate.profile.languages &= print::language_bit(print::Language::pwg_raster);
         state.qualified[index] = print::valid(candidate.profile);
     }
     return state.stopping() ? CALC_ERROR_CANCELLED : CALC_OK;
@@ -705,7 +680,7 @@ CalcResult WifiPrinterDiscovery::save_results(print::Manager& manager,
         else if (merge_result == CALC_OK) merge_result = merged;
     }
     if (merge_result == CALC_OK && !manager.catalog().has_default &&
-        manager.catalog().count == 1U)
+        manager.catalog().count == 1U && manager.catalog().profiles[0].languages)
         merge_result = manager.make_default(0U);
     return merge_result;
 }

@@ -211,11 +211,22 @@ bool Manager::request_radio(){
     return status_==Status::ready;
 }
 
+void Manager::set_launch_demand(bool active) {
+    const Lock lock(*this);
+    if (launch_demand_==active) return;
+    launch_demand_=active;
+    if (!active && status_==Status::ready) idle_deadline_=now_ms()+15'000U;
+    // The OFF callback checks this lease again; an aborted launch must not
+    // leave an unconditional wake request queued during power-down.
+    if (active && status_!=Status::stopping) static_cast<void>(request_radio());
+}
+
 bool Manager::set_enabled(bool enabled){
     const Lock lock(*this);
     if(!activation_enabled_ || !registered_)return false;
     if(!enabled && (profile_owned_ || model_.session_count()!=0))return false;
     user_enabled_=enabled;
+    if(enabled && launch_demand_ && status_!=Status::stopping) static_cast<void>(request_radio());
     if(!enabled){
         cancel();
         if(status_!=Status::sleeping && status_!=Status::stopping){
@@ -254,7 +265,7 @@ void Manager::handle_packet(const std::uint8_t packet_type,
             status_=Status::sleeping;model_.set_radio_enabled(false);++revision_;
             connection_=HCI_CON_HANDLE_INVALID;incoming_pairing_=confirmed_=classic_pairing_=false;
             set_activity(Activity::idle);
-            if(wake_pending_){wake_pending_=false;static_cast<void>(request_radio());}
+            if(wake_pending_ || launch_demand_){wake_pending_=false;static_cast<void>(request_radio());}
         } else if (state == HCI_STATE_OFF && status_ != Status::disabled && status_ != Status::sleeping) {
             status_ = Status::failed;
             connection_ = HCI_CON_HANDLE_INVALID;
@@ -474,7 +485,8 @@ void Manager::poll() {
         const auto action=pending_action_;pending_action_=0;
         if(action==1)static_cast<void>(start_scan());else static_cast<void>(pair_new_host());
     }
-    const bool busy=profile_owned_ || classic_inquiry_ || connection_!=HCI_CON_HANDLE_INVALID || pending_action_ ||
+    const bool busy=(launch_demand_ && enabled() && !standby_) ||
+        profile_owned_ || classic_inquiry_ || connection_!=HCI_CON_HANDLE_INVALID || pending_action_ ||
         (activity_!=Activity::idle && activity_!=Activity::paired && activity_!=Activity::failed);
     if(busy)idle_deadline_=now_ms()+15'000U;
     else if(status_==Status::ready && timed_out(idle_deadline_)){
@@ -788,7 +800,10 @@ void Manager::standby(bool asleep) {
     const Lock lock(*this);
     if(standby_==asleep)return;
     standby_=asleep;wake_pending_=false;pending_action_=0;
-    if(!asleep)return; // Restore permission, not old connections/advertising.
+    if(!asleep){
+        if(launch_demand_ && status_!=Status::stopping)static_cast<void>(request_radio());
+        return;
+    }
     if(profile_cleanup_)profile_cleanup_(profile_context_);
     cancel();
     if(registered_ && status_!=Status::sleeping && status_!=Status::disabled && status_!=Status::stopping) {

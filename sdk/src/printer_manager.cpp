@@ -22,7 +22,7 @@ bool single_known_paper(const std::uint32_t paper) {
 bool known_language(const Language language) {
     return language == Language::automatic || language == Language::pdf ||
            language == Language::postscript || language == Language::pcl5e ||
-           language == Language::plain_text;
+           language == Language::plain_text || language == Language::pwg_raster;
 }
 
 }  // namespace

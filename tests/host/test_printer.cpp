@@ -104,6 +104,19 @@ int main() {
                 decoded.profiles[1].host_text() == "192.168.1.45",
             "profile catalog round trip");
 
+    auto unsupported = first;
+    unsupported.languages = 0;
+    Catalog found{};
+    require(merge_discovery(found, unsupported, index)==CALC_OK &&
+            set_default(found,index)==CALC_ERROR_UNSUPPORTED, "unprintable discoveries remain visible");
+    unsupported.languages = language_bit(Language::pwg_raster);
+    unsupported.pwg_dpi = 600;
+    require(unsupported.set_ipp_endpoint(8631,"/printers/canon") &&
+            !unsupported.set_ipp_endpoint(631,"/queue\\r\\nBad: x") &&
+            merge_discovery(found,unsupported,index)==CALC_OK &&
+            decode(encode(found),decoded)==CatalogError::none && decoded.profiles[0].ipp_port==8631 &&
+            decoded.profiles[0].ipp_path()=="/printers/canon" && decoded.profiles[0].pwg_dpi==600,
+            "validated IPP endpoint and raster settings survive catalog reload");
     auto damaged = encoded;
     damaged[400] ^= 0x80U;
     require(decode(damaged, decoded) == CatalogError::crc,

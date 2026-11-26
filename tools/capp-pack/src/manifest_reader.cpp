@@ -1,6 +1,7 @@
 #include "manifest_reader.hpp"
 
 #include <calc/api.h>
+#include <calc/capp_format.h>
 
 #include <algorithm>
 #include <array>
@@ -139,7 +140,7 @@ bool read_manifest(const std::filesystem::path& path, AppManifest& manifest,
             error = "line " + std::to_string(line_number) + ": duplicate or empty key";
             return false;
         }
-        const std::string_view value = cleaned.substr(equals + 1U);
+        const std::string_view value = trim(cleaned.substr(equals + 1U));
         std::string text;
         bool accepted{};
         if (section == Section::root) {
@@ -157,6 +158,15 @@ bool read_manifest(const std::filesystem::path& path, AppManifest& manifest,
                                                    abi_version(text, manifest.abi_minimum);
             else if (key == "stack_bytes") accepted = unsigned_integer(value, manifest.stack_size);
             else if (key == "heap_bytes") accepted = unsigned_integer(value, manifest.heap_size);
+            else if (key == "startup_network" && quoted_string(value, text)) {
+                if (text == "routed") manifest.startup_flags |= CALC_CAPP_STARTUP_ROUTED;
+                else if (text == "ethernet") manifest.startup_flags |= CALC_CAPP_STARTUP_ETHERNET;
+                else if (text == "wifi") manifest.startup_flags |= CALC_CAPP_STARTUP_WIFI;
+                accepted = text == "routed" || text == "ethernet" || text == "wifi";
+            } else if (key == "startup_bluetooth") {
+                accepted = value == "true" || value == "false";
+                if (value == "true") manifest.startup_flags |= CALC_CAPP_STARTUP_BLUETOOTH;
+            }
             else {
                 error = "line " + std::to_string(line_number) + ": unknown runtime key";
                 return false;

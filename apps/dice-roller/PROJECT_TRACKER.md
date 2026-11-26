@@ -4,6 +4,14 @@ Last updated: 2026-11-25
 
 ## Current snapshot
 
+- D&D Companion 0.3.8 is built and package-validated. F1 through F6 each fill the expression and immediately roll one die. Six or more dice still share one representative animation. Next is transfer and the pending on-device timing check.
+
+- D&D Companion 0.3.6 is the current packaged candidate. Bit sampling and large-roll checks passed on host. Next is transfer and the timed physical roll comparison.
+
+- D&D Companion 0.3.5 supersedes the 0.3.4 candidate. Hidden dice skip color selection. Next is a USB-timed 5D20/20D20 device check; the original watchdog cause is unresolved.
+
+- 0.3.4 built and validated, awaiting device installation. Recheck 5D20 and 20D20 together on the next connection. The 0.3.3 fault was an eight-second watchdog reset with the Companion fingerprint; the watchdog record does not capture the stalled instruction.
+
 - 2026-11-25 D&D Companion 0.3.2 installed over /apps/dice-roller.capp. USB commit and independent device STAT matched the 3,581,156-byte release (SHA-256 b159a626b60aae09dda0d31b1e6ea7a7c3e6d9a3a104c0202a699b883cdcd86a). Feature Fit 0.1.1 on SD also matched its current package (92546248). All other existing local packages matched the November 24 beta bundle. Next: normal on-device use; the transfer did not test physical animation or article navigation.
 
 - D&D Companion 0.3.2 adds a six-pose dice toss timed for 430 ms. Dice geometry is projected offline. During motion the app writes one indexed tile per visible die and polls input between frames. Larger pools preview six dice; all results are saved. Geometry checks, host roll/interrupt/redraw checks, package integrity and standard Pico 2 W stack checks passed. Next: morning transfer and on-device visual check.
@@ -201,3 +209,23 @@ D&D Companion 0.3.2 adds a six-pose dice toss timed for 430 ms. Dice geometry is
 ### 2026-11-25 Morning application transfer
 
 D&D Companion 0.3.2 installed over /apps/dice-roller.capp. USB commit and independent device STAT matched the 3,581,156-byte release (SHA-256 b159a626b60aae09dda0d31b1e6ea7a7c3e6d9a3a104c0202a699b883cdcd86a). Feature Fit 0.1.1 on SD also matched its current package (92546248). All other existing local packages matched the November 24 beta bundle. Next: normal on-device use; the transfer did not test physical animation or article navigation.
+
+### 2026-11-25 — D&D Companion large-roll watchdog
+
+FAULT 6 APP P0 PC 00000000 STATUS 00000000 APP ID 839AE9B6 identifies the foreground watchdog and Companion. Source inspection found up to 39 separate hardware waits on an ordinary 20D20 roll before the main loop resumed, plus individual pixel writes for the edges of resting dice. Version 0.3.4 requests one hardware block per refill, samples faces and colors without modulo bias, honors F10 between blocks and reuses a single 3,200-byte tile for settled geometry. The deterministic test stream uses one block for 5D20 and two for 20D20. The real app entry path also passes 64D20, 64D1000, full history and interrupted-roll tests. Before/after 20D20 result, details and two toss poses match pixel-for-pixel. Standard SRAM/XIP package, integrity and stack checks passed. No Pico USB data port present; installation, hardware timing and confirmation of the field fix remain open.
+
+### 2026-11-25 — Visible dice colors and watchdog evidence
+
+Companion 0.3.5 limits color selection to dice with graphical output. An animated 20D20 needs twenty faces and five random colors. Its text-only path needs zero colors. Tests cover 5D20, 20D20 and 64D20, hidden dice, history and USB log timing fields. The standard native package and stack/strict integrity checks pass. The original reset is confirmed as a watchdog, but no measured duration identifies the cause. The 0.3.5 USB log separates time in hardware RNG fills, history processing and SD save, elapsed toss time, and settled drawing/presentation. No device attached for measurements.
+
+### 2026-11-25 — D&D Companion bit sampling
+
+Version 0.3.6 consumes packed hardware bits for all die sizes and visible colors. The roller preserves unused bits through rerolls within one session and recycles out-of-range values without modulo bias. All 65,536 sixteen-bit inputs were checked for each of eight representative choice counts. The UI regression confirms 96 separate D4 rolls need exactly one 192-bit block, with a second refill on roll 97. The animated 20D20 fixture used one refill and 64D20 used two. Standard host app tests, hybrid package validation and stack check passed. The Calc was disconnected; field timing and the original watchdog diagnosis remain open.
+
+### 2026-11-25 — Representative animation for large dice pools
+
+D&D Companion 0.3.7 animates individual dice through five. For six or more it counts physical dice across terms, selects the most numerous side count, and draws one centered 64-pixel die in the preferred color. Tied leaders give D20 priority when present, otherwise a single uniform selection applies throughout the toss. The app still saves every face and draws its original result view. Host tests passed for all agreed examples, repeated terms, percentile dice, a custom D7 and the exact enlarged D8 pixels across all six poses. The standard hybrid SRAM/XIP app built, passed its stack gate and passed strict package validation. The Calc's USB data port was absent. Next is transfer and hardware timing.
+
+### 2026-11-25 — One-press die shortcuts
+
+The six die keys and their matching buttons now roll once and leave the expression focused for editing or rerolling. Host UI tests passed for all six mappings, activation from Help, a focused die button, Enter reroll and editing after a shortcut. The standard Pico 2 W package passed validation and its stack check. The Pico USB port was absent, so installation remains pending.

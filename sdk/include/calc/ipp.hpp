@@ -22,6 +22,8 @@ struct Capabilities {
     std::uint32_t paper_sizes{};
     std::uint32_t features{};
     std::uint32_t resolution_dpi{};
+    std::uint16_t pwg_dpi{};
+    bool pwg_gray{};
 };
 
 enum class ParseError {
@@ -36,6 +38,10 @@ enum class ParseError {
     std::string_view printer_uri,
     std::span<std::uint8_t> destination,
     std::size_t& size);
+
+// Unframe one bounded HTTP response in place before parsing IPP attributes.
+[[nodiscard]] ParseError parse_http_attributes(std::span<std::uint8_t> response,
+                                               Capabilities& capabilities);
 
 [[nodiscard]] ParseError parse_get_printer_attributes(
     std::span<const std::uint8_t> body,

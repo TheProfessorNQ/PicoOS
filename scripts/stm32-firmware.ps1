@@ -157,6 +157,7 @@ function Build-StockCandidate([switch]$Relocated) {
     # explicitly admitted resident candidate is asleep. Non-resident builds
     # compile the hook to false; long press, battery safety and setup stay stock.
     $CandidateSafety = $CandidateSafety.Replace('if (!picoos_power_wake() && !picoos_power_request()) key_cb(KEY_POWER,KEY_STATE_PRESSED);', 'key_cb(KEY_POWER,KEY_STATE_PRESSED);')
+    $CandidateSafety = $CandidateSafety.Replace("    if (PMU.isBatInsertIrq() || PMU.isBatRemoveIrq() || PMU.isGaugeWdtTimeoutIrq()) invalidate_battery_report();`n", '')
     if ($OriginalSafety -cne $CandidateSafety) { throw 'Read-only candidate changed stock PMU/shutdown/setup code.' }
     $CandidateRoot = Join-Path $ProjectRoot 'build\stm32-stock-candidate'
     $CandidateOutput = Join-Path $ProjectRoot 'build\stm32-stock-candidate-output'

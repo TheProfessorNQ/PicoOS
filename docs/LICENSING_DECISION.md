@@ -1,8 +1,6 @@
 # PicoOS Licensing Decision
 
-Status: **outside the current project scope.** PicoOS is a private personal
-project for the user and his brother. No `LICENSE` file is planned or required
-for the present development work.
+The source repository remains private. On 2026-11-26 the owner authorized a separate public repository for compiled PicoOS firmware and apps. Release artifacts include the third-party notices for the standard Pico 2 W distribution. No first-party open-source license has been selected.
 
 PicoOS has so far been implemented independently. Picoware was studied only as
 a comparison and no Picoware source was imported. That separation matters:

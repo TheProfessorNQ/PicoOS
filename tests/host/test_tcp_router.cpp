@@ -1,4 +1,5 @@
 #include "app/tcp_router.hpp"
+#include "app/launch_connectivity.hpp"
 #include <array>
 #include <cstdlib>
 #include <iostream>
@@ -90,7 +91,52 @@ struct Fixture {
 };
 }
 
+namespace {
+void test_launch_connectivity() {
+    struct Wired {
+        bool linked{};
+        int polls{};
+        bool module_ready() const {return true;}
+        bool available() const {return true;}
+        void poll(){++polls;}
+        CalcResult link_up(bool& out){out=linked;return CALC_OK;}
+    } wired;
+    struct Wifi {
+        int leases{};
+        struct Lease {
+            Wifi* owner{};
+            bool acquire(Wifi& wifi){if(!owner){owner=&wifi;++wifi.leases;}return true;}
+            void reset(){if(owner){--owner->leases;owner=nullptr;}}
+            ~Lease(){reset();}
+        };
+    } wifi;
+    struct Bluetooth { bool warm{}; void set_launch_demand(bool active){warm=active;} } bt;
+    using Route=calc::settings::TcpRoute;
+    auto check=[&](unsigned flags,Route route,bool link,int polls,int leases,bool bluetooth){
+        wired.linked=link;wired.polls=0;
+        {
+            calc::app::LaunchConnectivity demand(wired,wifi,bt,route);
+            demand.apply(flags);
+            demand.apply(flags); // Cached catalog and verified package match.
+            require(wired.polls==polls && wifi.leases==leases && bt.warm==bluetooth,"launch starts only requested interfaces");
+        }
+        require(wifi.leases==0 && !bt.warm,"early return or app exit releases demand");
+    };
+    check(0,Route::automatic,false,0,0,false);
+    check(CALC_CAPP_STARTUP_ROUTED,Route::automatic,true,1,0,false);
+    check(CALC_CAPP_STARTUP_ROUTED,Route::automatic,false,1,1,false);
+    check(CALC_CAPP_STARTUP_ROUTED,Route::ethernet_only,false,1,0,false);
+    check(CALC_CAPP_STARTUP_ROUTED,Route::wifi_only,true,0,1,false);
+    check(CALC_CAPP_STARTUP_ETHERNET,Route::wifi_only,false,1,0,false);
+    check(CALC_CAPP_STARTUP_WIFI|CALC_CAPP_STARTUP_BLUETOOTH,Route::ethernet_only,true,0,1,true);
+    calc::app::LaunchConnectivity replaced(wired,wifi,bt,Route::automatic);
+    replaced.apply(CALC_CAPP_STARTUP_WIFI|CALC_CAPP_STARTUP_BLUETOOTH);
+    replaced.apply(0);
+    require(!bt.warm && wifi.leases==0,"package replacement releases stale catalog requests");
+}
+}
 int main() {
+    test_launch_connectivity();
     {
         Fixture f; f.request.timeout_milliseconds = 30'000;
         require(f.open() == CALC_OK, "cold-radio connection opens");
@@ -227,7 +273,7 @@ int main() {
                 f.wifi.opens == 0, "peer EOF still delegates draining buffered data without fallback"); f.close();
     }
     {
-        Fixture f; f.request.flags = 1;
+        Fixture f; f.request.flags = 3;
         require(f.open() == CALC_ERROR_INVALID_ARGUMENT && f.eth.opens == 0 && f.wifi.opens == 0, "invalid requests touch no transport");
         f.request.flags = 0; f.eth.status_result = CALC_ERROR_IO; require(f.open() == CALC_OK, "open before uncertain read");
         require(f.poll().state == CALC_TCP_STREAM_FAILED && f.wifi.opens == 0, "unreadable connection state fails closed"); f.close();
@@ -284,6 +330,18 @@ int main() {
         require(f.api->read(f.api->context,f.handle,&byte,1,&n)==CALC_OK && n==1,
                 "new connection reads normally");
         require(provider.opens==2 && f.eth.opens+f.wifi.opens==2,"no hidden fallback or reopen");
+        f.close();
+    }
+    {
+        Fixture f; f.request.flags=CALC_TCP_OPEN_ETHERNET_ONLY;
+        f.preference=calc::settings::TcpRoute::wifi_only;
+        require(f.open()==CALC_OK && f.eth.opens==1 && f.eth.last.flags==0,"explicit wired scope");
+        f.now=5001; require(f.poll().state==CALC_TCP_STREAM_FAILED && f.wifi.opens==0,"wired scan cannot fall back");
+        f.close();
+    }
+    {
+        Fixture f; f.request.flags=CALC_TCP_OPEN_WIFI_ONLY; f.preference=calc::settings::TcpRoute::ethernet_only;
+        require(f.open()==CALC_OK && f.wifi.opens==1 && f.wifi.last.flags==0 && !f.eth.opens,"scoped Wi-Fi bypasses default Ethernet");
         f.close();
     }
     std::cout << "TCP routing, deadlines, cleanup, no replay and handle ownership passed\n";

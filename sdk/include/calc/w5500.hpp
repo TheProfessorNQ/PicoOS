@@ -101,6 +101,9 @@ public:
                                      std::span<const std::uint8_t> bytes);
     [[nodiscard]] CalcResult receive_dhcp(std::span<std::uint8_t> bytes,std::size_t& received);
     [[nodiscard]] CalcResult open_udp(std::uint8_t socket, std::uint16_t port);
+    [[nodiscard]] CalcResult open_neighbors();
+    [[nodiscard]] CalcResult request_neighbor(const NetworkConfiguration&, const std::uint8_t address[4]);
+    [[nodiscard]] CalcResult read_neighbor(std::uint8_t address[4], std::uint8_t mac[6]);
     [[nodiscard]] CalcResult send_udp(std::uint8_t socket, const CalcUdpEndpoint& peer,
                                       std::span<const std::uint8_t> bytes);
     [[nodiscard]] CalcResult receive_udp(std::uint8_t socket, CalcUdpEndpoint& peer,
@@ -169,6 +172,7 @@ public:
     [[nodiscard]] CalcResult adopt(const NetworkConfiguration& configuration);
     [[nodiscard]] bool available() const { return initialized_ && !cleanup_pending_; }
     [[nodiscard]] bool cleanup_pending() const { return cleanup_pending_; }
+    [[nodiscard]] bool in_use() const { return handle_ != 0 || cleanup_pending_; }
     [[nodiscard]] bool connect_retry_safe() const { return retry_safe_; }
     [[nodiscard]] CalcResult open(const CalcTcpStreamOpenRequest& request,
                                   CalcTcpStreamHandle& handle);

@@ -497,7 +497,7 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api,
         const bool control_shortcut = event.type == CALC_INPUT_EVENT_TEXT &&
                                       (event.modifiers & CALC_INPUT_MODIFIER_CONTROL) != 0U;
         calc::ui::EventResult ui_event{};
-        if (!control_shortcut) ui_event = form.handle(event);
+        if (!control_shortcut || calc::ui::selection_shortcut(event)) ui_event = form.handle(event);
         if ((event.type == CALC_INPUT_EVENT_KEY_DOWN && event.key == CALC_KEY_FUNCTION_2) ||
             (ui_event.action == calc::ui::Action::activated &&
              ui_event.control_id == symbols_id)) {

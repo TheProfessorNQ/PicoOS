@@ -25,6 +25,11 @@ picoos::stm32::StockExtension extension(&rtc);
 bool picoos_power_request() { const PicoosIrqGuard guard; return extension.request_power_off(); }
 
 void picoos_key_sample(uint8_t id, bool pressed) { extension.sample_key(id, pressed); }
+bool picoos_host_handles_battery_key() {
+    const PicoosIrqGuard guard;
+    return extension.host_handles_battery_key();
+}
+void picoos_note_legacy_fifo_read() { extension.note_legacy_fifo_read(); }
 
 void picoos_scan_complete(uint32_t now, uint8_t lcd, uint8_t keyboard) {
     const PicoosIrqGuard guard;

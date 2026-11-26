@@ -30,6 +30,8 @@ struct KeyEvent {
 };
 
 struct BatteryState {
+    enum class Status : std::uint8_t { unavailable, absent, settling, valid };
+    Status status = Status::unavailable;
     std::uint8_t percent{};
     bool charging{};
 };
@@ -42,6 +44,9 @@ public:
     [[nodiscard]] bool poll(KeyEvent& event, KeyEvent* sampled = nullptr);
     [[nodiscard]] bool set_backlight(std::uint8_t brightness);
     [[nodiscard]] bool set_lcd_backlight(std::uint8_t brightness);
+    void set_lcd_shortcut_handler(void (*handler)(int)) { lcd_shortcut_ = handler; }
+    void set_battery_popup_handler(void (*handler)()) { battery_popup_ = handler; }
+    void wait_for_battery_popup();
     [[nodiscard]] bool read_battery(BatteryState& state);
     bool standby_on_battery();
     [[nodiscard]] bool read_caps_lock(bool& enabled);
@@ -83,6 +88,8 @@ private:
         std::uint64_t timestamp{};
     };
     static void sample_keys(void* context);
+    void read_input_event(KeyEvent& event, KeyEvent* sampled);
+    bool consume_battery_key(const KeyEvent& event, bool allow_open);
     [[nodiscard]] bool read_sample(Sample& sample);
     static bool read_controller_caps(void* context, bool& enabled);
     [[nodiscard]] bool read_register(std::uint8_t register_address, std::uint16_t& value);
@@ -97,6 +104,12 @@ private:
     QueueHandle_t samples_{};
     TaskHandle_t task_{};
     input::Policy input_policy_{};
+    void (*lcd_shortcut_)(int){};
+    unsigned lcd_keys_down_{};
+    void (*battery_popup_)(){};
+    bool battery_key_down_{}, popup_escape_down_{};
+    KeyEvent popup_deferred_[2]{};
+    unsigned popup_deferred_count_{};
     void* power_context_{};
     void (*power_handler_)(void*){};
     bool (*power_handler_ready_)(void*){};

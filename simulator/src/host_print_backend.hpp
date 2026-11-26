@@ -38,6 +38,9 @@ private:
     HostTcpStream stream_;
     CalcTcpStreamHandle stream_handle_{CALC_INVALID_TCP_STREAM_HANDLE};
     std::uint16_t port_override_{};
+    calc::ipp::JobReply reply_{};
+    uint64_t reply_deadline_{};
+    bool ipp_job_{};
     bool active_{};
 };
 

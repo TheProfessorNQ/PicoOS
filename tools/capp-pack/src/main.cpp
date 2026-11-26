@@ -372,6 +372,7 @@ int pack_manifest(const char* const argv[]) {
     spec.abi_maximum = CALC_ABI_VERSION;
     spec.stack_size = manifest.stack_size;
     spec.heap_size = manifest.heap_size;
+    spec.startup_flags = manifest.startup_flags;
     if (!calc::capp::read_application_elf(argv[2], spec.image, error)) {
         std::cerr << argv[2] << ": " << error << '\n';
         return 3;

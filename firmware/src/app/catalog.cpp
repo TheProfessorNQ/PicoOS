@@ -220,7 +220,10 @@ bool discover_package(const char* path, AppSummary& summary) {
                  capp::decode_discovery_header(
                      header_bytes, static_cast<std::uint32_t>(physical_size),
                      CALC_ABI_VERSION, header);
-    if (valid) summary.application_id = header.application_id;
+    if (valid) {
+        summary.application_id = header.application_id;
+        summary.startup_flags = static_cast<std::uint8_t>(header.startup_flags);
+    }
     if (valid) {
         valid = read_exact(file, header.metadata_offset,
                            std::span<std::uint8_t>(metadata_buffer).first(header.metadata_size)) &&

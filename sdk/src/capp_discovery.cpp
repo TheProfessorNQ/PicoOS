@@ -85,7 +85,7 @@ bool decode_discovery_header(const std::span<const std::uint8_t> bytes,
     if (format_major != 0U || (!xip_only && !hybrid) ||
         read_u32(bytes, 8U) != CALC_CAPP_HEADER_SIZE_V0 ||
         read_u32(bytes, 12U) != physical_size ||
-        read_u32(bytes, 16U) != CALC_CAPP_FLAG_EXECUTABLE ||
+        !calc_capp_valid_flags(read_u32(bytes, 16U)) ||
         abi_minimum > abi_maximum || shell_abi_version < abi_minimum ||
         shell_abi_version > abi_maximum ||
         read_u32(bytes, 100U) != CALC_CAPP_TARGET_PICOOS_RP2350_ARM_S ||
@@ -153,6 +153,7 @@ bool decode_discovery_header(const std::span<const std::uint8_t> bytes,
 
     DiscoveryHeader decoded{};
     decoded.format_minor = format_minor;
+    decoded.startup_flags = read_u32(bytes, 16U) & ~static_cast<std::uint32_t>(CALC_CAPP_FLAG_EXECUTABLE);
     decoded.metadata_offset = metadata_offset;
     decoded.metadata_size = metadata_size;
     decoded.icon_offset = icon_offset;

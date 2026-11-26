@@ -207,6 +207,19 @@ int main() {
                 stats.descriptive_matches == 1U,
             "IPP discovery can nominate a candidate for the required live raw-port probe");
 
+    calc::mdns::RecordSet canon;
+    std::vector<uint8_t> beacon{0,0,0x84,0,0,0,0,3,0,0,0,0};
+    const auto instance = "Canon TR7000 series._canon-chmp._tcp.local";
+    ptr(beacon,"_canon-chmp._tcp.local",instance);
+    srv(beacon,instance,80,"canon.local");
+    address(beacon,"canon.local",{10,0,0,142});
+    require(canon.append_response(beacon)==DecodeError::none &&
+            calc::print::mdns_discovery::extract_candidates(canon,candidates,count,stats)==CALC_OK &&
+            count==1 && candidates[0].profile.label_text()=="Canon TR7000 series" &&
+            candidates[0].profile.ipp_port==631 && candidates[0].profile.ipp_path()=="/ipp/print" &&
+            candidates[0].profile.languages==0 && valid(candidates[0].profile),
+            "Canon management beacon supplies a visible name and a separate IPP probe target");
+
     std::vector<std::uint8_t> compressed;
     u16(compressed, 0U);
     u16(compressed, 0x8400U);

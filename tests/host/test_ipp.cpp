@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdlib>
+#include <cstdio>
+#include <string>
 #include <iostream>
 #include <string_view>
 #include <vector>
@@ -90,6 +92,39 @@ int main() {
                     calc::print::feature_duplex) &&
                 capabilities.resolution_dpi == 600U,
             "model, PDL, paper, color, duplex, and resolution are inferred");
+
+    std::vector<uint8_t> canon{2,0,0,0,0,0,0,1,4};
+    attr(canon,0x42,"printer-make-and-model","Canon TR7000 series");
+    attr(canon,0x49,"document-format-supported","application/octet-stream");
+    for (auto format : {"image/jpeg","image/urf","image/pwg-raster"}) attr(canon,0x49,{},format);
+    canon.push_back(3);
+    require(calc::ipp::parse_get_printer_attributes(canon,capabilities)==calc::ipp::ParseError::none &&
+            capabilities.languages==calc::print::language_bit(calc::print::Language::pwg_raster),
+            "reported TR7020a attribute set selects only PWG Raster");
+    for (bool chunked : {false, true}) {
+        std::string http = "HTTP/1.1 200 OK\r\n";
+        if (chunked) {
+            char size[12]{};
+            std::snprintf(size, sizeof(size), "%zx", canon.size() - 5);
+            http += "Transfer-Encoding: chunked\r\n\r\n5\r\n";
+            http.append(reinterpret_cast<const char*>(canon.data()), 5);
+            http += "\r\n" + std::string(size) + "\r\n";
+            http.append(reinterpret_cast<const char*>(canon.data()+5), canon.size()-5);
+            http += "\r\n0\r\n\r\n";
+        } else {
+            http += "Content-Length: " + std::to_string(canon.size()) + "\r\n\r\n";
+            http.append(reinterpret_cast<const char*>(canon.data()), canon.size());
+        }
+        std::vector<uint8_t> envelope(http.begin(), http.end());
+        require(calc::ipp::parse_http_attributes(envelope, capabilities) == calc::ipp::ParseError::none &&
+                capabilities.languages == calc::print::language_bit(calc::print::Language::pwg_raster),
+                "Canon discovery accepts counted or fragmented chunked IPP attributes");
+    }
+    canon.pop_back();
+    attr(canon,0x44,"pwg-raster-document-type-supported","black_1");
+    canon.push_back(3);
+    require(calc::ipp::parse_get_printer_attributes(canon,capabilities)==calc::ipp::ParseError::none &&
+            capabilities.languages==0, "a raster encoding we cannot produce remains unavailable");
 
     std::vector<std::uint8_t> pclxl{2U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 4U};
     attr(pclxl, 0x49U, "document-format-supported", "application/vnd.hp-PCLXL");

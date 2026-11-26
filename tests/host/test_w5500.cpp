@@ -101,6 +101,31 @@ int main() {
     require(!calc::network::w5500::valid_network_configuration(config),
             "noncontiguous subnet mask is rejected");
 
+    {
+        FakeW5500 raw;
+        Device link(raw.transport());
+        require(link.open_neighbors()==CALC_OK,"open Ethernet neighbor filter on socket zero");
+        const auto local=configuration();
+        auto peer=local.ipv4_address; peer[3]=19;
+        require(link.request_neighbor(local,local.ipv4_address.data())==CALC_ERROR_INVALID_ARGUMENT,"exclude self");
+        auto remote=peer; remote[2]=59;
+        require(link.request_neighbor(local,remote.data())==CALC_ERROR_INVALID_ARGUMENT,"exclude routed addresses");
+        require(link.request_neighbor(local,peer.data())==CALC_OK,"issue on-link ARP");
+        auto frame=raw.transmitted(0,60);
+        require(frame[12]==8 && frame[13]==6 && frame[21]==1 && std::equal(peer.begin(),peer.end(),frame.begin()+38),
+                "correct broadcast ARP target");
+        frame[21]=2;
+        std::copy(peer.begin(),peer.end(),frame.begin()+28);
+        frame.insert(frame.begin(),{0,62});
+        raw.supply_rx(frame,8191);
+        std::array<std::uint8_t,4> ip{}; std::array<std::uint8_t,6> mac{};
+        require(link.read_neighbor(ip.data(),mac.data())==CALC_OK && ip==peer && mac==local.mac_address,
+                "ARP packet crossing wrap boundary returns sender pair");
+        frame[15]=0; raw.supply_rx(frame);
+        require(link.read_neighbor(ip.data(),mac.data())==CALC_ERROR_NOT_FOUND &&
+                link.read_neighbor(ip.data(),mac.data())==CALC_ERROR_WOULD_BLOCK,"unrelated frame consumed once");
+        require(link.close_socket(0,false)==CALC_OK,"return socket to TCP");
+    }
     FakeW5500 chip;
     Device device(chip.transport());
     FakeClock time;

@@ -24,7 +24,7 @@
 
 namespace calc::app {
 
-class W5500Backend;
+class LocalDatagrams;
 class TcpStreamProvider;
 class PackageResources;
 class MainboardMemory;
@@ -49,7 +49,7 @@ public:
     // Resident launcher only, before admitting the next foreground app.
     [[nodiscard]] CalcResult select_tcp_stream(TcpStreamProvider* provider);
     void set_network_poll(void* context,void (*poll)(void*)){network_poll_context_=context;network_poll_=poll;}
-    void set_datagram_provider(W5500Backend* provider);
+    void set_datagram_provider(LocalDatagrams* provider);
     // Copies are resident-owned; teardown revokes app access synchronously while
     // the radio owner finishes asynchronous disconnect independently.
     void set_accessory(const CalcAccessoryIoApi* api, void* context, CalcResult (*cleanup)(void*));
@@ -80,7 +80,7 @@ private:
     void* hid_context_{};
     void (*hid_cleanup_)(void*){};
     void (*hid_poll_)(void*){};
-    W5500Backend* datagram_provider_{};
+    LocalDatagrams* datagram_provider_{};
     void* network_poll_context_{};
     void (*network_poll_)(void*){};
     static Services& self(void* context);

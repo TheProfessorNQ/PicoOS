@@ -1,3 +1,7 @@
+#ifdef PICOOS_OTA
+#include "ota/staged.hpp"
+#include <hardware/watchdog.h>
+#endif
 #include "app/launcher.hpp"
 #include "app/loader.hpp"
 #include "app/smb_client.hpp"
@@ -374,6 +378,20 @@ void Launcher::rebuild_entries() {
     model_.set_entries(std::span<const launcher::Selection>(visible_entries_.data(),
                                                             visible_entry_count_));
     model_.select(0U);
+}
+
+void Launcher::set_shortcut_brightness(std::uint8_t value, bool defer_save) {
+    if (settings_.lcd_brightness == value) return;
+    settings_.lcd_brightness = value;
+    if (defer_save) brightness_save_deferred_ = true;
+    else persist_settings();
+}
+
+void Launcher::finish_deferred_brightness_save() {
+    if (brightness_save_deferred_) {
+        brightness_save_deferred_ = false;
+        persist_settings();
+    }
 }
 
 void Launcher::persist_settings() {
@@ -1102,6 +1120,33 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
     if (showing_shares_) return handle_share_settings(event);
     if (showing_bluetooth_) return handle_bluetooth_settings(event);
     if (showing_update_) {
+#ifdef PICOOS_OTA
+        if (event.code == 0x81U && !staged_confirm_) {
+            constexpr identity::ApplicationId id{0xf3,0x41,0xa4,0x51,0x8f,0xc8,0x41,0x76,
+                                                0xae,0x0a,0xf8,0x83,0xf1,0x70,0xcc,0x1a};
+            const auto found=catalog_.scan_saved("0:/apps",std::span(&id,1),
+                std::span(apps_).first(1),identity_audit_);
+            if(found.app_count==1 && identity_audit_.complete() && !identity_audit_.duplicate(id) &&
+               apps_[0].status==PackageSummaryStatus::launchable) {
+                update_launch_=true;
+                return LauncherAction::launch_requested;
+            }
+            static_cast<void>(scan());
+            staged_status_="INSTALL SYSTEM UPDATER.CAPP";
+            return LauncherAction::redraw;
+        }
+        if (event.code == raw_enter && staged_ready_) {
+            if (!staged_confirm_) staged_confirm_=true;
+            else if (picoos::ota::arm(staged_sequence_)) {
+                watchdog_reboot(0,0,10);
+                for (;;) tight_loop_contents();
+            } else {
+                staged_confirm_=staged_ready_=false;
+                staged_status_="FAILED TO STAGE UPDATE";
+            }
+            return LauncherAction::redraw;
+        }
+#endif
         if (event.code == raw_escape || event.code == raw_enter ||
             event.code == raw_f5) {
             showing_update_ = false;
@@ -1234,6 +1279,9 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
         return LauncherAction::redraw;
     }
     if (selected_setting == Setting::update_status && event.code == raw_enter) {
+#ifdef PICOOS_OTA
+        refresh_update();
+#endif
         showing_update_ = true;
         return LauncherAction::redraw;
     }
@@ -1985,6 +2033,8 @@ void Launcher::draw_printer_settings() {
                                 name.begin());
                     display_.draw_text(20, y + 5, name.data(), hal::colors::white,
                                        background, 1);
+                    if (!catalog.profiles[index].languages)
+                        display_.draw_text(230, y + 5, "UNSUPPORTED", hal::colors::muted, background, 1);
                     if (catalog.has_default && catalog.default_index == index)
                         display_.draw_text(291, y + 5, "*", hal::colors::brand_orange,
                                            background, 1);
@@ -2042,13 +2092,15 @@ void Launcher::draw_printer_settings() {
                                 case print::Language::pdf: value = "AUTO:PDF"; break;
                                 case print::Language::postscript: value = "AUTO:PS"; break;
                                 case print::Language::pcl5e: value = "AUTO:PCL"; break;
+                                case print::Language::pwg_raster: value = "AUTO:PWG"; break;
                                 case print::Language::plain_text: value = "AUTO:TXT"; break;
-                                case print::Language::automatic: value = "AUTO"; break;
+                                case print::Language::automatic: value = "UNSUPPORTED"; break;
                             }
                             break;
                         case print::Language::pdf: value = "PDF"; break;
                         case print::Language::postscript: value = "POSTSCRIPT"; break;
                         case print::Language::pcl5e: value = "PCL 5E"; break;
+                        case print::Language::pwg_raster: value = "PWG RASTER"; break;
                         case print::Language::plain_text: value = "TEXT"; break;
                     }
                 } else if (row == 2U) {
@@ -2100,6 +2152,25 @@ void Launcher::draw_printer_settings() {
     printer_view_.commit(frame);
 }
 
+#ifdef PICOOS_OTA
+void Launcher::refresh_update() {
+        const auto staged=picoos::ota::inspect(staged_sequence_);
+        staged_ready_=staged==picoos::ota::Stage::ready;
+        staged_confirm_=false;
+        staged_status_=staged_ready_ ? "ENTER: INSTALL DOWNLOADED UPDATE" :
+            staged==picoos::ota::Stage::missing ? "NO DOWNLOADED UPDATE" :
+            staged==picoos::ota::Stage::current ? "ALREADY CURRENT" :
+            staged==picoos::ota::Stage::io ? "UPDATE SD READ ERROR" : "INVALID UPDATE";
+}
+
+void Launcher::finish_update_launch(){
+    if(!update_launch_) return;
+    update_launch_=false;
+    static_cast<void>(scan());
+    refresh_update();
+    draw_update_status();
+}
+#endif
 void Launcher::draw_update_status() {
     display_.clear(hal::colors::black);
     display_.draw_text(14, 10, "PICOOS UPDATE", hal::colors::brand_blue,
@@ -2125,12 +2196,23 @@ void Launcher::draw_update_status() {
     display_.draw_text(18, 132, line.data(), available ? hal::colors::brand_orange
                                                        : hal::colors::amber,
                        hal::colors::black, 1);
+#ifdef PICOOS_OTA
+    std::snprintf(line.data(), line.size(), "INSTALLED RELEASE  %lu",
+                  static_cast<unsigned long>(picoos::ota::installed_sequence()));
+    display_.draw_text(18, 222, line.data(), hal::colors::white, hal::colors::black, 1);
+    display_.draw_text(18,158,"F1: CHECK GITHUB FOR UPDATES",hal::colors::white,hal::colors::black,1);
+    display_.draw_text(18,185, staged_confirm_ ? "INSTALL AND RESTART?" : staged_status_,
+                       hal::colors::brand_orange,hal::colors::black,1);
+    display_.draw_text(18,270,staged_ready_ ? "ENTER: CONTINUE   ESC: BACK" : "ESC: BACK",
+                       hal::colors::muted,hal::colors::black,1);
+#else
     display_.draw_text(18, 185, "UPDATES ARE MANUAL UF2 ONLY", hal::colors::muted,
                        hal::colors::black, 1);
     display_.draw_text(18, 207, "NO AUTOMATIC FLASHING", hal::colors::muted,
                        hal::colors::black, 1);
     display_.draw_text(18, 270, "ENTER/ESC: RETURN", hal::colors::muted,
                        hal::colors::black, 1);
+#endif
 }
 
 void Launcher::record_returned_launch() {
@@ -2224,6 +2306,9 @@ void Launcher::draw_install_progress(const AppSummary& app, const std::uint32_t 
 }
 
 const AppSummary* Launcher::selected_app() const {
+#ifdef PICOOS_OTA
+    if(update_launch_)return &apps_[0];
+#endif
     if (model_.count() == 0U) return nullptr;
     const auto selection = model_.selection(model_.selected());
     if (selection.kind != launcher::EntryKind::application ||

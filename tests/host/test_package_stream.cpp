@@ -175,6 +175,7 @@ int main() {
                      "streaming validator should use bounded reads");
 
     calc::capp::PackageSpec hybrid_spec{};
+    hybrid_spec.startup_flags=CALC_CAPP_STARTUP_ROUTED|CALC_CAPP_STARTUP_BLUETOOTH;
     hybrid_spec.application_id[0] = 0x42U;
     hybrid_spec.display_name = "Hybrid";
     hybrid_spec.version = "0.1";
@@ -220,6 +221,7 @@ int main() {
     VectorSource hybrid_source{&hybrid_bytes};
     const auto hybrid = validate(hybrid_source);
     passed &= expect(hybrid.valid() &&
+                         hybrid.package.startup_flags==hybrid_spec.startup_flags &&
                          hybrid.package.execution_model == CALC_CAPP_EXECUTION_HYBRID_V0 &&
                          hybrid.package.segment_count == 6U &&
                          hybrid.package.format_minor == 2U &&

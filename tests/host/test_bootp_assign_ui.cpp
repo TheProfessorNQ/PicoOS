@@ -1,5 +1,5 @@
 #include "app_ui_harness.hpp"
-#include "../../apps/bootp-assign/src/protocol.hpp"
+#include <calc/bootp.hpp>
 int main(){
     Harness h;
     struct Service {

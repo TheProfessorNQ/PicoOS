@@ -10,6 +10,7 @@
 namespace calc::capp {
 
 struct DiscoveryHeader {
+    std::uint32_t startup_flags{};
     std::uint16_t format_minor{};
     std::uint32_t metadata_offset{};
     std::uint32_t metadata_size{};

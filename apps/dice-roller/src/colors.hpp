@@ -14,20 +14,19 @@ inline constexpr Scheme schemes[]{
     {"Slate",CALC_COLOR_RGB(112,133,160),CALC_COLOR_RGB(207,226,245),CALC_COLOR_RGB(255,255,255)}
 };
 inline constexpr unsigned scheme_count=6;
+inline constexpr unsigned max_result_drawings = 6;
 inline Error assign_colors(Roll& roll,unsigned preferred,Random random,void* context) {
     if(preferred>=scheme_count)return {"Invalid dice color",0};
+    if (roll.count > max_result_drawings) return {};
     for(unsigned i=0;i<roll.count;++i){
         bool first=true;
         for(unsigned j=0;j<i;++j)if(roll.dice[j].sides==roll.dice[i].sides){first=false;break;}
         unsigned color=preferred;
         if(!first){
-            bool found=false;
-            for(unsigned tries=0;tries<128;++tries){
-                std::uint32_t bits{};
-                if(!random || !random(context,bits))return {"Color random source unavailable",0};
-                if(bits>=1U){color=bits%5U;if(color>=preferred)++color;found=true;break;}
-            }
-            if(!found)return {"Color random source retry limit",0};
+            const auto result = uniform_index(scheme_count - 1, random, context, color);
+            if (result != SampleResult::ok)
+                return {result == SampleResult::unavailable ? "Color random source unavailable" : "Color random source retry limit", 0};
+            if (color >= preferred) ++color;
         }
         roll.dice[i].color=static_cast<std::uint8_t>(color);
     }

@@ -1,4 +1,5 @@
 #include <calc/print_service.hpp>
+#include <algorithm>
 
 #include <string_view>
 
@@ -40,7 +41,15 @@ CalcResult Service::render_sink(void* context, const std::uint8_t* data,
 CalcResult Service::source_read(void* context, const std::uint64_t offset, void* destination,
                                 const std::size_t capacity, std::size_t* bytes_read) {
     if (bytes_read == nullptr) return CALC_ERROR_INVALID_ARGUMENT;
-    return self(context).backend_.stage_read(self(context).backend_.context, offset,
+    auto& service = self(context);
+    const auto prefix = service.renderer_.prefix();
+    if (offset < prefix.size()) {
+        const auto part = prefix.subspan(static_cast<size_t>(offset));
+        *bytes_read = std::min(capacity, part.size());
+        std::copy_n(part.data(), *bytes_read, static_cast<uint8_t*>(destination));
+        return CALC_OK;
+    }
+    return service.backend_.stage_read(service.backend_.context, offset - prefix.size(),
                                               destination, capacity, *bytes_read);
 }
 
@@ -149,6 +158,10 @@ CalcResult Service::submit(void* context, const CalcPrintHandle handle,
     if (result == CALC_OK)
         result = service.backend_.stage_finish(service.backend_.context, service.staged_size_);
     if (result == CALC_OK && service.staged_size_ == 0U) result = CALC_ERROR_IO;
+    if (result == CALC_OK && effective_language(service.selected_profile_) == Language::pwg_raster) {
+        result = service.renderer_.prepare_ipp_prefix(service.selected_profile_, service.staged_size_);
+        service.staged_size_ += service.renderer_.prefix().size();
+    }
     if (result == CALC_OK)
         result = service.backend_.transport_open(service.backend_.context,
                                                   service.selected_profile_);

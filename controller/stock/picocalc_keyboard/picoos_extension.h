@@ -14,6 +14,8 @@ private:
 };
 
 void picoos_key_sample(uint8_t id, bool pressed);
+bool picoos_host_handles_battery_key();
+void picoos_note_legacy_fifo_read();
 void picoos_scan_complete(uint32_t now, uint8_t lcd, uint8_t keyboard);
 uint8_t picoos_extension_request(const uint8_t* bytes, uint8_t size, uint8_t* response);
 uint8_t picoos_extension_identify(uint8_t* response);

@@ -1,6 +1,8 @@
 #include <calc/ipp.hpp>
 
 #include <algorithm>
+#include <charconv>
+#include <cstring>
 
 namespace calc::ipp {
 namespace {
@@ -102,10 +104,11 @@ CalcResult build_get_printer_attributes(const std::string_view printer_uri,
         !attribute(destination, size, 0x48U, "attributes-natural-language", "en") ||
         !attribute(destination, size, 0x45U, "printer-uri", printer_uri))
         return CALC_ERROR_NO_SPACE;
-    constexpr std::array<std::string_view, 7U> requested{
+    constexpr std::array<std::string_view, 9U> requested{
         "printer-name", "printer-make-and-model", "document-format-supported",
         "media-supported", "color-supported", "sides-supported",
-        "printer-resolution-supported"};
+        "printer-resolution-supported", "pwg-raster-document-resolution-supported",
+        "pwg-raster-document-type-supported"};
     for (std::size_t index = 0U; index < requested.size(); ++index) {
         if (!attribute(destination, size, 0x44U,
                        index == 0U ? "requested-attributes" : std::string_view{},
@@ -116,6 +119,59 @@ CalcResult build_get_printer_attributes(const std::string_view printer_uri,
         : static_cast<CalcResult>(CALC_ERROR_NO_SPACE);
 }
 
+ParseError parse_http_attributes(std::span<uint8_t> response, Capabilities& capabilities) {
+    if (response.empty()) return ParseError::truncated;
+    const std::string_view wire(reinterpret_cast<const char*>(response.data()), response.size());
+    const auto separator = wire.find("\r\n\r\n");
+    const auto status_end = wire.find("\r\n");
+    if (separator == wire.npos || status_end == wire.npos) return ParseError::truncated;
+    if (!wire.starts_with("HTTP/1.") || status_end < 12 || wire.substr(8,4) != " 200")
+        return ParseError::protocol;
+    bool chunked = false;
+    size_t length = 0;
+    bool has_length = false;
+    for (auto start = status_end + 2; start < separator; ) {
+        const auto end = wire.find("\r\n", start);
+        const auto line = wire.substr(start, end-start);
+        const auto colon = line.find(':');
+        if (colon == line.npos) return ParseError::malformed;
+        auto value = line.substr(colon+1);
+        while (!value.empty() && (value.front()==' ' || value.front()=='\t')) value.remove_prefix(1);
+        if (equal_case_insensitive(line.substr(0,colon), "transfer-encoding")) {
+            if (!equal_case_insensitive(value, "chunked")) return ParseError::protocol;
+            chunked = true;
+        } else if (equal_case_insensitive(line.substr(0,colon),"content-length")) {
+            const auto parsed = std::from_chars(value.data(),value.data()+value.size(),length);
+            if (parsed.ec != std::errc{} || parsed.ptr != value.data()+value.size()) return ParseError::malformed;
+            has_length = true;
+        }
+        start = end+2;
+    }
+    size_t cursor = separator+4;
+    if (!chunked) {
+        const auto body = response.subspan(cursor);
+        if (has_length && length>body.size()) return ParseError::truncated;
+        return parse_get_printer_attributes(body.first(has_length ? length : body.size()), capabilities);
+    }
+    size_t decoded = 0;
+    while (cursor < wire.size()) {
+        const auto end = wire.find("\r\n",cursor);
+        if (end == wire.npos) return ParseError::truncated;
+        const auto chunk_line = wire.substr(cursor,end-cursor);
+        const auto token = chunk_line.substr(0,chunk_line.find(';'));
+        size_t chunk{};
+        const auto parsed=std::from_chars(token.data(),token.data()+token.size(),chunk,16);
+        if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size()) return ParseError::malformed;
+        cursor=end+2;
+        if (!chunk) return parse_get_printer_attributes(response.first(decoded),capabilities);
+        if (chunk > wire.size()-cursor || wire.substr(cursor+chunk,2)!="\r\n") return ParseError::truncated;
+        std::memmove(response.data()+decoded,response.data()+cursor,chunk);
+        decoded+=chunk;
+        cursor+=chunk+2;
+    }
+    return ParseError::truncated;
+}
+
 ParseError parse_get_printer_attributes(const std::span<const std::uint8_t> body,
                                         Capabilities& capabilities) {
     capabilities = {};
@@ -124,10 +180,17 @@ ParseError parse_get_printer_attributes(const std::span<const std::uint8_t> body
     const std::uint16_t status = read_u16(body, 2U);
     if (status >= 0x0400U) return ParseError::printer_error;
     std::size_t offset = 8U;
+    bool has_modes{}, srgb{}, gray{}, has_resolutions{};
     std::string_view current_name;
     while (offset < body.size()) {
         const std::uint8_t tag = body[offset++];
-        if (tag == 0x03U) return ParseError::none;
+        if (tag == 0x03U) {
+            if ((has_modes && !srgb && !gray) || (has_resolutions && !capabilities.pwg_dpi))
+                capabilities.languages &= ~print::language_bit(print::Language::pwg_raster);
+            if (!capabilities.pwg_dpi) capabilities.pwg_dpi = 300;
+            capabilities.pwg_gray = has_modes ? !srgb : !(capabilities.features & print::feature_color);
+            return ParseError::none;
+        }
         if (tag <= 0x0fU) {
             current_name = {};
             continue;
@@ -153,7 +216,9 @@ ParseError parse_get_printer_attributes(const std::span<const std::uint8_t> body
         } else if (equal_case_insensitive(current_name, "printer-make-and-model")) {
             assign_text(capabilities.model, value);
         } else if (equal_case_insensitive(current_name, "document-format-supported")) {
-            if (equal_case_insensitive(value, "application/pdf"))
+            if (equal_case_insensitive(value, "image/pwg-raster"))
+                capabilities.languages |= print::language_bit(print::Language::pwg_raster);
+            else if (equal_case_insensitive(value, "application/pdf"))
                 capabilities.languages |= print::language_bit(print::Language::pdf);
             else if (equal_case_insensitive(value, "application/postscript") ||
                     equal_case_insensitive(value, "application/vnd.cups-postscript"))
@@ -164,6 +229,16 @@ ParseError parse_get_printer_attributes(const std::span<const std::uint8_t> body
                 capabilities.languages |= print::language_bit(print::Language::pcl5e);
             else if (equal_case_insensitive(value, "text/plain"))
                 capabilities.languages |= print::language_bit(print::Language::plain_text);
+        } else if (equal_case_insensitive(current_name, "pwg-raster-document-type-supported") && tag == 0x44U) {
+            has_modes = true;
+            srgb |= value == "srgb_8";
+            gray |= value == "sgray_8";
+        } else if (equal_case_insensitive(current_name, "pwg-raster-document-resolution-supported") && tag == 0x32U && value_size == 9U) {
+            has_resolutions = true;
+            auto dpi = read_u32(body, offset);
+            if (dpi == read_u32(body, offset + 4) && body[offset+8] == 3 && dpi >= 72 && dpi <= 1200 &&
+                (!capabilities.pwg_dpi || dpi < capabilities.pwg_dpi))
+                capabilities.pwg_dpi = static_cast<uint16_t>(dpi);
         } else if (equal_case_insensitive(current_name, "media-supported")) {
             if (contains_case_insensitive(value, "na_letter"))
                 capabilities.paper_sizes |= print::paper_letter;

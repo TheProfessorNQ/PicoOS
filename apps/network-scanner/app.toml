@@ -1,0 +1,15 @@
+id = "8b355254-6d04-4855-9d84-5e245bf0e089"
+name = "Network Scanner"
+version = "0.1.0"
+author = "PicoOS Developer"
+description = "View local devices and inspect their observed network services."
+
+[runtime]
+startup_network = "ethernet"
+abi_minimum = "0.28"
+stack_bytes = 24576
+heap_bytes = 0
+
+[icon]
+source = "assets/icon.picon"
+format = "indexed4-rgb565"

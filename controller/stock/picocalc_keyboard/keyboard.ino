@@ -179,7 +179,7 @@ static void transition_to(struct list_item * const p_item, const enum key_state 
                 //loop update keyboard backlight
                 kbd_backlight_update(KBD_BACKLIGHT_STEP);
               }else if(chr == 'B'){
-                show_bat_segs();
+                if (!picoos_host_handles_battery_key()) show_bat_segs();
               }
             }
         }

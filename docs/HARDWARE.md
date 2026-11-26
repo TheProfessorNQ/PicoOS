@@ -150,6 +150,14 @@ processing delay.
 | `0x09` | Key event. Low response byte is state; high byte is key code. |
 | `0x0A` | Keyboard backlight. Write command is `0x8A, brightness`. |
 | `0x0B` | Battery state. High response byte contains percent and charging bit. |
+| `0x13` | Controller 53540113 qualified battery report. Low byte echoes the register. High byte is 0–100 with bit 7 indicating active charging, or exactly 0x7D (absent), 0x7E (estimating), or 0x7F (unavailable). |
+
+The qualified report discards its history on battery insertion, removal or gauge watchdog IRQ.
+Two awake samples five seconds apart must agree within two percentage points before publishing.
+For a raw 0–1% only, a failed voltage check or a reading of at least 4.0 V withholds the estimate.
+This is a display plausibility rule chosen for the observed reinsertion failure. It does not
+calculate capacity, identify a cell model, or participate in charging or cutoff decisions.
+The factory register on its own cannot distinguish a missing pack from a discharged one.
 
 Observed key states in the official reference are `1` for press, `2` for held
 or modifier-down, and `3` for release or modifier-up. Unknown states must be

@@ -57,12 +57,6 @@ void assign_label(calc::ui::Label& label, std::array<char, N>& storage,
     label.set_text({storage.data(), value.size()});
 }
 
-bool editing_key(const std::uint32_t key) {
-    return key == CALC_KEY_BACKSPACE || key == CALC_KEY_DELETE ||
-           key == CALC_KEY_LEFT || key == CALC_KEY_RIGHT ||
-           key == CALC_KEY_HOME || key == CALC_KEY_END;
-}
-
 enum class Screen : std::uint8_t { worksheet, materials, setup };
 
 enum ControlId : std::uint16_t {
@@ -594,14 +588,14 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api,
                 redraw = true;
             } else {
                 const std::uint16_t focused = worksheet.focused_id();
-                if (event.type == CALC_INPUT_EVENT_TEXT && focused < pristine.size() &&
+                if (calc::ui::typed_text(event) && focused < pristine.size() &&
                     focused >= nominal_id && focused <= measured_id && pristine[focused]) {
                     if (focused == nominal_id) nominal.clear();
                     else if (focused == uut_temperature_id) uut_temperature.clear();
                     else if (focused == instrument_temperature_id) instrument_temperature.clear();
                     else if (focused == measured_id) measured.clear();
                     pristine[focused] = false;
-                } else if (key_down && editing_key(event.key) &&
+                } else if (calc::ui::editing_gesture(event) &&
                            focused < pristine.size()) {
                     pristine[focused] = false;
                 }
@@ -625,11 +619,11 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api,
                 }
             }
         } else if (screen == Screen::materials) {
-            if (event.type == CALC_INPUT_EVENT_TEXT && material_form.focused_id() == 21U &&
+            if (calc::ui::typed_text(event) && material_form.focused_id() == 21U &&
                 custom_pristine) {
                 custom_cte.clear();
                 custom_pristine = false;
-            } else if (key_down && editing_key(event.key) &&
+            } else if (calc::ui::editing_gesture(event) &&
                        material_form.focused_id() == 21U) {
                 custom_pristine = false;
             }
@@ -682,11 +676,11 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api,
                 }
             }
         } else {
-            if (event.type == CALC_INPUT_EVENT_TEXT && setup_form.focused_id() == 32U &&
+            if (calc::ui::typed_text(event) && setup_form.focused_id() == 32U &&
                 instrument_cte_pristine) {
                 instrument_cte.clear();
                 instrument_cte_pristine = false;
-            } else if (key_down && editing_key(event.key) &&
+            } else if (calc::ui::editing_gesture(event) &&
                        setup_form.focused_id() == 32U) {
                 instrument_cte_pristine = false;
             }

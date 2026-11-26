@@ -60,6 +60,8 @@ private:
     NetworkTime::Lease radio_;
     ip4_addr_t pending_address_{};
     std::uint16_t pending_port_{};
+    ipp::JobReply reply_{};
+    bool ipp_job_{};
     bool waiting_wifi_{};
     bool storage_ready_{};
     FIL stage_file_{};

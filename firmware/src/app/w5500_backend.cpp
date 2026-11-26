@@ -285,6 +285,7 @@ CalcResult W5500Backend::open(void* context,
         return CALC_ERROR_INVALID_ARGUMENT;
     *handle=CALC_INVALID_TCP_STREAM_HANDLE;
     auto& self=*static_cast<W5500Backend*>(context);
+    if(self.neighbors_open_)return CALC_ERROR_RESOURCE_BUSY;
     self.poll();
     return self.perform([&]{return self.stream_.open(*request,*handle);});
 }
@@ -328,8 +329,56 @@ CalcResult W5500Backend::close(void* context,
     return self.perform([&]{return self.stream_.close(handle);});
 }
 
+CalcResult W5500Backend::stop_neighbors() {
+    if (!neighbors_open_) return CALC_OK;
+    const auto r = perform([&]{return device_.close_socket(0,false);});
+    if (r == CALC_OK) neighbors_open_ = neighbor_send_pending_ = false;
+    return r;
+}
+
+CalcResult W5500Backend::neighbor(void* context, CalcUdpHandle handle, std::uint32_t op,
+                                 std::uint8_t* ip, std::uint8_t* mac) {
+    if (!context) return CALC_ERROR_INVALID_ARGUMENT;
+    auto& self = *static_cast<W5500Backend*>(context);
+    if (!handle || handle != self.udp_handle_) return CALC_ERROR_INVALID_ARGUMENT;
+    if (op == CALC_NEIGHBOR_STOP) return self.stop_neighbors();
+    const auto ready = self.udp_ready(handle);
+    if (ready != CALC_OK) return ready;
+    if (op == CALC_NEIGHBOR_START) {
+        if (self.neighbors_open_ || self.stream_.in_use()) return CALC_ERROR_RESOURCE_BUSY;
+        const auto r = self.perform([&]{
+            self.neighbors_open_ = true;
+            return self.device_.open_neighbors();
+        });
+        if (r == CALC_ERROR_RESOURCE_BUSY) self.neighbors_open_ = false;
+        else if (r != CALC_OK && self.neighbors_open_) static_cast<void>(self.stop_neighbors());
+        return r;
+    }
+    if (!self.neighbors_open_ || !ip) return CALC_ERROR_INVALID_STATE;
+    if (op == CALC_NEIGHBOR_READ && mac)
+        return self.perform([&]{return self.device_.read_neighbor(ip,mac);});
+    if (op != CALC_NEIGHBOR_REQUEST) return CALC_ERROR_INVALID_ARGUMENT;
+    return self.perform([&]() -> CalcResult {
+        if (self.neighbor_send_pending_) {
+            std::uint8_t flags{};
+            auto r = self.device_.socket_interrupts(0,flags);
+            if (r != CALC_OK) return r;
+            if (!(flags & 0x18)) return CALC_ERROR_WOULD_BLOCK;
+            r = self.device_.clear_socket_interrupts(0,0x18);
+            if (r != CALC_OK) return r;
+            self.neighbor_send_pending_ = false;
+            if (flags & 0x08) return CALC_ERROR_TIMEOUT;
+        }
+        const auto r = self.device_.request_neighbor(self.configuration_,ip);
+        if (r == CALC_OK) self.neighbor_send_pending_ = true;
+        return r;
+    });
+}
+
 CalcResult W5500Backend::reset_udp(){
     udp_handle_=0;
+    const auto stopped = stop_neighbors();
+    if (stopped != CALC_OK) return stopped;
     if(!udp_dirty_)return CALC_OK;
     const auto r=perform([&]{return device_.close_socket(6,false);});
     if(r==CALC_OK)udp_dirty_=false;

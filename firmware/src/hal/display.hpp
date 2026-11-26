@@ -37,6 +37,8 @@ public:
     void clear(Color color);
     // Controller sleep retains display RAM; wake never clears/reinitializes it.
     void standby(bool asleep);
+    [[nodiscard]] bool read_region(int x,int y,int w,int h,std::span<std::uint8_t> rgb);
+    void restore_region(int x,int y,int w,int h,std::span<const std::uint8_t> rgb);
 #if defined(PICOOS_SCREEN_CAPTURE)
     [[nodiscard]] bool read_row(unsigned y,std::span<std::uint8_t> rgb);
 #endif
@@ -54,6 +56,7 @@ private:
     void reset_controller();
     void write_command(std::uint8_t command, const std::uint8_t* data, std::uint32_t data_size);
     void begin_pixel_write(int x, int y, int write_width, int write_height);
+    void set_window(int x,int y,int w,int h);
     void end_pixel_write();
     [[nodiscard]] bool write_pixels(const std::uint8_t* data, std::uint32_t size);
     int fill_dma_{-1};
