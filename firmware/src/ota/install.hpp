@@ -36,4 +36,32 @@ bool install(FIL &update_file, const Header &header, const Image &next, uint32_t
     std::memcpy(scratch, header.data(), header.size());
     return program_sector(new_receipt);
 }
+
+// Only an attempted install can change the receipt or intent on this boot.
+template <class Program>
+bool select_boot_image(FIL *candidate, const uint8_t *flash, uint8_t (&scratch)[4096],
+                       Program program_sector, Image &installed) {
+    auto receipt = latest_receipt(flash, installed);
+    Header intent{};
+    Image required{};
+    auto read_intent = [&] {
+        std::memcpy(intent.data(), flash + intent_offset, intent.size());
+        return authenticate(intent, required);
+    };
+    bool pending = read_intent();
+    Header header{};
+    Image next{};
+    if (candidate && apps::read(*candidate, header.data(), header.size()) &&
+        (!receipt || le32(header.data() + 8) > installed.sequence) &&
+        authenticate(header, next) && (!pending || next.sequence > required.sequence || header == intent)) {
+        install(*candidate, header, next,
+                receipt == receipt_offset ? alternate_receipt_offset : receipt_offset,
+                flash, scratch, program_sector);
+        // Even an interrupted install can have written a new intent or receipt.
+        receipt = latest_receipt(flash, installed);
+        pending = read_intent();
+    }
+    return receipt && (!pending || required.sequence <= installed.sequence) &&
+           calc::capp::sha256({flash + os_offset, installed.bytes}) == installed.digest;
+}
 } // namespace picoos::ota

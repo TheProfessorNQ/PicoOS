@@ -169,9 +169,17 @@ int main() {
     std::size_t n{};
     require(reader->read_at(reader->context,book,0,excerpt.data(),16,&n) == CALC_OK && n == 16,
             "unaffected chunk is readable");
+    const auto before_repeated_read = large_source.total_read;
+    require(reader->read_at(reader->context,book,16,excerpt.data(),16,&n)==CALC_OK &&
+            n==16 && excerpt[0]==0x3c && large_source.total_read==before_repeated_read,
+            "adjacent slices of the same verified block require no backing reads");
     excerpt.fill(0xee);
     require(reader->read_at(reader->context,book,1012,excerpt.data(),16,&n) == CALC_ERROR_IO && n == 0 &&
                 excerpt[0] == 0 && excerpt[8] == 0xee, "cross-chunk failure returns no damaged bytes");
+    const auto after_failure = large_source.total_read;
+    require(reader->read_at(reader->context,book,0,excerpt.data(),16,&n)==CALC_OK &&
+            n==16 && large_source.total_read>after_failure && excerpt[0]=='l',
+            "a failed refill invalidates the overwritten cache slot");
     require(!calc::capp::validate_package_stream(large_source.package_source(), CALC_ABI_VERSION,
                 calc::capp::ValidationScope::entire_file).valid(), "installation rejects damaged payload");
     large_bytes[boundary + CALC_CAPP_RESOURCE_CHUNK_BYTES + 5U] ^= 1U;
@@ -270,6 +278,7 @@ int main() {
                                      "remaining handles should close");
     }
 
+    require(service.begin(source.package_source(), package)==CALC_OK, "begin a fresh session");
     CalcResourceHandle io_handle{};
     require(api->open(api->context, resource_name.data(), resource_name.size(), &io_handle) ==
                 CALC_OK,
@@ -279,6 +288,12 @@ int main() {
                 CALC_ERROR_IO,
             "backing-store read failure should surface as I/O error");
     source.fail_reads = false;
+    require(api->read_at(api->context,io_handle,0U,buffer.data(),1U,&count)==CALC_OK && buffer[0]=='H',
+            "retry after backing read recovers");
+    require(service.begin(changed_source.package_source(),changed)==CALC_OK &&
+            api->open(api->context,resource_name.data(),resource_name.size(),&io_handle)==CALC_OK &&
+            api->read_at(api->context,io_handle,0U,buffer.data(),1U,&count)==CALC_OK && buffer[0]=='A',
+            "same chunk number in another package returns new bytes");
     service.reset();
     require(api->size(api->context, io_handle, &size) == CALC_ERROR_INVALID_ARGUMENT,
             "reset should invalidate every open handle");

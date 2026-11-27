@@ -1,12 +1,14 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-11-26
+Last updated: 2026-11-27
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- [Standard Pico 2 W Preview 6](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-6) caches the most recently verified resource block. Its protected bootstrap indexes installed app paths once, reuses verified matches for one uninterrupted installation and reuses the authenticated installed receipt on an ordinary boot. The resource change arrives over the network; existing units receive the two loader changes from the Preview 6 BOOTSEL UF2. Next is the existing grouped physical acceptance using that UF2.
 
 - Standard Pico 2 W Preview 5 / System Updater 0.2.0 downloads controller updates independently of OS updates. Public controller preview `53540114` includes the 64 KiB classic ROM image, 50,212-byte PCU and corresponding source. Next is one grouped on-device installation and controller identity/input check before Stable promotion.
 
@@ -13773,3 +13775,7 @@ Fresh store installs use the display name embedded in the verified package. An o
 ### 2026-11-26 — Publish controller firmware and install it through PicoOS
 
 Decision: publish controller binaries, corresponding controller source and build scripts in the public releases repository, while keeping PicoOS/app sources private. Use an independent signed controller channel and the existing PU/1 recovery path. Verified the combined image contains the exact same 50,172 application bytes as the PCU; real FatFs tests reject wrong target, corruption, stock controllers, pending updates and downgrades. PicoOS occupies 1,416,312 bytes on the standard target. The updater TLS client also staged the published controller preview byte for byte. Public candidate downloads and the classic first-install procedure are documented in docs/CONTROLLER_UPDATE.md. This candidate has not been flashed to a device.
+
+### 2026-11-27 — Verified resource and recovery work reuse
+
+Decision: keep one verified 1 KiB payload block for the active resource session, with the original verified read path as a fallback under memory pressure. Recovery temporarily records installed app paths and preflight results in its exclusive mount; every retry reconstructs the plan. It rechecks flash metadata after any installation attempt and verifies the OS bytes before every launch. The RP2350 bootstrap remains USB-installed. The resource test counts zero additional source bytes for the adjacent slice; the FAT32 test counts one read of an interior unchanged-app sector and covers duplicate IDs, same-size corruption after resetting the plan, cold boot, interrupted installation and recovery. The standard Pico 2 W firmware and simulator build passed. Physical timing, first-install and interruption evidence remain pending.

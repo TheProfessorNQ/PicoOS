@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PackageDirectory,
       [Parameter(Mandatory)][string]$UpdaterApp,
-      [switch]$Promote)
+      [switch]$Promote,
+      [string]$ReleaseNotes='Standard Pico 2 W. First installation uses the bootstrap UF2 and System Updater app. Hardware acceptance is required before stable promotion.')
 $ErrorActionPreference='Stop'
 $python=Join-Path (Split-Path $PSScriptRoot -Parent) '.deps/python-build/python.exe'
 & $python (Join-Path $PSScriptRoot 'ota-package.py') verify $PackageDirectory $UpdaterApp
@@ -55,7 +56,7 @@ function Put-File($Path,[byte[]]$Bytes,[bool]$AllowChange){
 $tag="os-$sequence"
 $release=Invoke-RestMethod "$url/releases/tags/$tag" -Headers $headers -SkipHttpErrorCheck -StatusCodeVariable status
 if($status -eq 404){
-    $release=Invoke-RestMethod "$url/releases" -Headers $headers -Method Post -ContentType application/json -Body (@{tag_name=$tag;name="PicoOS build $sequence";prerelease=$true;body='Standard Pico 2 W. First installation uses the bootstrap UF2 and System Updater app. Hardware acceptance is required before stable promotion.'}|ConvertTo-Json)
+    $release=Invoke-RestMethod "$url/releases" -Headers $headers -Method Post -ContentType application/json -Body (@{tag_name=$tag;name="PicoOS build $sequence";prerelease=$true;body=$ReleaseNotes}|ConvertTo-Json)
 }elseif($status -ne 200){throw "Cannot read release (HTTP $status)"}
 foreach($asset in @(@($initial,'first-install-pico2w.uf2'),@($app,'system-updater.capp'),@($package,'picoos.pup'),@((Join-Path $PackageDirectory 'sd-apps.zip'),'sd-apps.zip'),@((Join-Path $PackageDirectory 'THIRD-PARTY-NOTICES.txt'),'THIRD-PARTY-NOTICES.txt'))){
     $path,$name=$asset

@@ -7,7 +7,7 @@ namespace picoos::ota::apps {
 inline FIL file;
 inline DIR dirs[12];
 inline FILINFO info;
-inline char target[310], backup[316], cursor[310];
+inline char backup[316], cursor[310];
 inline constexpr char tmp[] = "0:/picoos/ota.tmp";
 inline bool read(FIL &f, void *data, unsigned n) {
     UINT got{};
@@ -36,7 +36,18 @@ inline bool suffix(std::string_view name, std::string_view end) {
     }
     return true;
 }
-inline bool find(const uint8_t *id, unsigned depth, unsigned &entries) {
+// Reuse an existing package location by UUID. A .capp.old beside it preserves
+// that location across power loss between the two renames.
+struct Record {
+    char slug[33]{};
+    uint8_t id[16]{}, digest[32]{};
+    uint32_t start{}, length{};
+    char destination[sizeof(cursor)]{};
+    bool diagnostic{}, matches_installed{};
+};
+inline Record records[128];
+inline unsigned count;
+inline bool find(unsigned depth, unsigned &entries) {
     if (depth == std::size(dirs) || f_opendir(&dirs[depth], cursor) != FR_OK)
         return false;
     const auto base = strlen(cursor);
@@ -62,18 +73,28 @@ inline bool find(const uint8_t *id, unsigned depth, unsigned &entries) {
         cursor[base] = '/';
         memcpy(cursor + base + 1, name.data(), name.size() + 1);
         if (info.fattrib & AM_DIR)
-            ok = find(id, depth + 1, entries);
+            ok = find(depth + 1, entries);
         else if (suffix(name, ".capp") || suffix(name, ".capp.old")) {
             const bool old = suffix(name, ".capp.old");
-            bool same = false;
-            ok = id_matches(cursor, id, same);
-            if (ok && same) {
-                if (old)
-                    cursor[strlen(cursor) - 4] = 0;
-                if (target[0] && strcmp(target, cursor))
-                    ok = false;
-                else
-                    strcpy(target, cursor);
+            if (f_open(&file, cursor, FA_READ) != FR_OK) {
+                ok = false;
+            } else {
+                uint8_t prefix[44];
+                UINT got{};
+                const auto result = f_read(&file, prefix, sizeof(prefix), &got);
+                ok = f_close(&file) == FR_OK && result == FR_OK;
+                if (ok && got == sizeof(prefix) && !memcmp(prefix, "CAPP", 4)) {
+                    if (old) cursor[strlen(cursor) - 4] = 0;
+                    for (unsigned i = 0; i < count; ++i) {
+                        auto &entry = records[i];
+                        if (memcmp(entry.id, prefix + 28, sizeof(entry.id))) continue;
+                        if (entry.destination[0] && strcmp(entry.destination, cursor))
+                            ok = false;
+                        else
+                            strcpy(entry.destination, cursor);
+                        break;
+                    }
+                }
             }
         }
         cursor[base] = 0;
@@ -98,16 +119,6 @@ inline bool digest_file(const char *path, unsigned length, const uint8_t *digest
     }
     return f_close(&file) == FR_OK && ok && !memcmp(sha.finish().data(), digest, 32);
 }
-// Reuse an existing package location by UUID. A .capp.old beside it preserves
-// that location across power loss between the two renames.
-struct Record {
-    char slug[33]{};
-    uint8_t id[16]{}, digest[32]{};
-    uint32_t start{}, length{};
-    bool diagnostic{};
-};
-inline Record records[128];
-inline unsigned count;
 // Cache the verified descriptors, so card changes between verification and
 // installation can never substitute a destination, package ID or digest.
 inline bool authenticate_archive(FIL &archive, const Image &image, uint8_t *buf) {
@@ -170,17 +181,24 @@ inline bool install(FIL &archive, uint8_t *buf,bool preflight) {
     }
     if (!mkdir_ok("0:/apps"))
         return false;
+    if (preflight) {
+        // Recovery exclusively owns this mounted volume for the installation.
+        // Rebuild the in-memory plan on every attempt, including after reset.
+        for (unsigned i = 0; i < count; ++i) {
+            records[i].destination[0] = 0;
+            records[i].matches_installed = false;
+        }
+        strcpy(cursor, "0:/apps");
+        unsigned entries = 0;
+        if (!find(0, entries)) return false;
+    }
     for (unsigned i = 0; i < count; ++i) {
-        const auto &entry = records[i];
+        auto &entry = records[i];
         const auto len = entry.length, start = entry.start;
         const auto id = entry.id, digest = entry.digest;
         if (f_lseek(&archive, start) != FR_OK)
             return false;
-        target[0] = 0;
-        strcpy(cursor, "0:/apps");
-        unsigned entries = 0;
-        if (!find(id, 0, entries))
-            return false;
+        auto &target = entry.destination;
         if (!target[0]) {
             if (entry.diagnostic && !mkdir_ok("0:/apps/Diagnostics"))
                 return false;
@@ -200,7 +218,9 @@ inline bool install(FIL &archive, uint8_t *buf,bool preflight) {
         if (state == FR_OK) {
             if (!id_matches(target, id, same) || !same)
                 return false;
-            if (digest_file(target, len, digest, buf)) {
+            if (preflight)
+                entry.matches_installed = digest_file(target, len, digest, buf);
+            if (entry.matches_installed && prior_size == len) {
                 if (preflight)available+=allocation(backup_size);
                 if (!preflight && old == FR_OK && f_unlink(backup) != FR_OK)
                     return false;

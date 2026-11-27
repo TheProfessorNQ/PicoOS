@@ -1,5 +1,7 @@
 # OS implementation audit — current inventory
 
+2026-11-27 — Standard Pico 2 W Preview 6 avoids duplicate resource, recovery inventory and boot receipt reads. Network delivery updates the resource service; the two recovery changes ship in the BOOTSEL bootstrap. The current hardware acceptance batch remains open.
+
 2026-11-26 — Implemented the network-to-controller installer in PicoOS Preview 5 and System Updater 0.2.0. Controller build 53540114 includes a classic 64 KiB install image, an application-only PCU and corresponding source. The next hardware check is a network download, confirmed installation and controller identity/keyboard check in the existing acceptance batch.
 
 2026-11-26 — Preview 4 adds readable filenames to new App Store installs. Verified on the host with actual store downloads and the resident installer, and built for the standard Pico 2 W. Inspect the resulting SD filename during the pending grouped physical acceptance.

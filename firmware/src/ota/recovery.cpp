@@ -13,10 +13,6 @@ alignas(4) uint8_t scratch[FLASH_SECTOR_SIZE];
 FATFS fs;
 FIL update_file;
 const uint8_t *flash_at(uint32_t offset) { return reinterpret_cast<const uint8_t *>(XIP_BASE + offset); }
-bool read_exact(void *dst, unsigned count) {
-    UINT got{};
-    return f_read(&update_file, dst, count, &got) == FR_OK && got == count;
-}
 bool program_sector(uint32_t offset) {
     if ((offset % sizeof(scratch)) ||
         !((offset >= os_offset && offset < os_limit) || offset == receipt_offset ||
@@ -66,29 +62,15 @@ __attribute__((naked)) int main() {
 }
 extern "C" [[noreturn]] void recover() {
     using namespace picoos::ota;
-    Image installed{};
-    const uint32_t previous = latest_receipt(flash_at(0), installed);
-    Header intent{};
-    Image required{};
-    std::memcpy(intent.data(), flash_at(intent_offset), intent.size());
-    const bool pending = authenticate(intent, required);
+    FIL *candidate = nullptr;
     if (f_mount(&fs, "0:", 1) == FR_OK &&
-        f_open(&update_file, "0:/picoos/armed.pup", FA_READ) == FR_OK) {
-        Header header{};
-        Image next{};
-        if (read_exact(header.data(), header.size()) && authenticate(header, next) &&
-            (!previous || next.sequence > installed.sequence) &&
-            (!pending || next.sequence > required.sequence || header == intent))
-            install(update_file, header, next,
-                    previous == receipt_offset ? alternate_receipt_offset : receipt_offset, flash_at(0),
-                    scratch, program_sector);
-        f_close(&update_file);
-    }
+        f_open(&update_file, "0:/picoos/armed.pup", FA_READ) == FR_OK)
+        candidate = &update_file;
+    Image installed{};
+    const bool ready = select_boot_image(candidate, flash_at(0), scratch, program_sector, installed);
+    if (candidate) f_close(candidate);
     f_mount(nullptr, "0:", 0);
-    std::memcpy(intent.data(), flash_at(intent_offset), intent.size());
-    if (latest_receipt(flash_at(0), installed) &&
-        (!authenticate(intent, required) || required.sequence <= installed.sequence) &&
-        calc::capp::sha256({flash_at(os_offset), installed.bytes}) == installed.digest)
+    if (ready)
         launch(installed);
     // A retry with the signed package on SD can repair an interrupted write.
     reset_usb_boot(0, 0);

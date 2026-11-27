@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <memory>
 
 namespace calc::resources {
 
@@ -44,6 +45,10 @@ private:
     [[nodiscard]] bool read(std::uint32_t offset,
                             std::span<std::uint8_t> destination) const;
 
+    static constexpr std::uint32_t no_chunk = UINT32_MAX;
+    using Chunk = std::array<std::uint8_t, CALC_CAPP_RESOURCE_CHUNK_BYTES>;
+    std::unique_ptr<Chunk> cached_bytes_;
+    std::uint32_t cached_chunk_{no_chunk};
     capp::PackageSource source_{};
     capp::ValidatedPackage package_{};
     std::array<Slot, maximum_open_handles> slots_{};

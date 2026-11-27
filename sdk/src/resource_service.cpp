@@ -5,6 +5,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <new>
 
 namespace calc::resources {
 namespace {
@@ -44,6 +45,7 @@ CalcResult Service::begin(const capp::PackageSource source,
         package.resource_entry_size != CALC_CAPP_RESOURCE_ENTRY_SIZE_V0 ||
         !capp::valid_resource_layout(package.resource_payload_offset, package.hash_offset))
         return CALC_ERROR_INVALID_ARGUMENT;
+    cached_bytes_.reset(new (std::nothrow) Chunk);
     source_ = source;
     package_ = package;
     active_ = true;
@@ -51,6 +53,8 @@ CalcResult Service::begin(const capp::PackageSource source,
 }
 
 void Service::reset() {
+    cached_bytes_.reset();
+    cached_chunk_ = no_chunk;
     source_ = {};
     package_ = {};
     slots_ = {};
@@ -125,15 +129,22 @@ CalcResult Service::read_at(void* context, const CalcResourceHandle handle,
     const auto end = service.package_.hash_offset;
     auto position = slot->file_offset + static_cast<std::uint32_t>(offset);
     auto output = std::span(static_cast<std::uint8_t*>(destination), count);
-    std::array<std::uint8_t, CALC_CAPP_RESOURCE_CHUNK_BYTES> buffer;
+    // Resource reads still work with the original stack scratch if the heap is full.
+    Chunk scratch;
+    auto &buffer = service.cached_bytes_ ? *service.cached_bytes_ : scratch;
     std::size_t copied = 0;
     while (copied < count) {
         const auto number = (position - payload) / CALC_CAPP_RESOURCE_CHUNK_BYTES;
         const auto start = payload + number * CALC_CAPP_RESOURCE_CHUNK_BYTES;
         const auto chunk = std::span(buffer).first(std::min<std::uint32_t>(CALC_CAPP_RESOURCE_CHUNK_BYTES, end - start));
-        if (!capp::read_resource_chunk(service.source_, service.package_, number, chunk)) {
-            std::fill_n(output.begin(), copied, std::uint8_t{});
-            return CALC_ERROR_IO;
+        if (service.cached_chunk_ != number) {
+            // A failed read can partially overwrite the previous block.
+            service.cached_chunk_ = no_chunk;
+            if (!capp::read_resource_chunk(service.source_, service.package_, number, chunk)) {
+                std::fill_n(output.begin(), copied, std::uint8_t{});
+                return CALC_ERROR_IO;
+            }
+            if (service.cached_bytes_) service.cached_chunk_ = number;
         }
         const auto part = chunk.subspan(position - start);
         const auto take = std::min(part.size(), count - copied);

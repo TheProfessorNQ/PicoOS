@@ -13,6 +13,8 @@ using namespace picoos::ota;
 namespace {
 std::vector<uint8_t> disk(96 * 1024 * 1024), flash(4 * 1024 * 1024, 0xff);
 uint8_t scratch[4096];
+LBA_t watched_sector{};
+unsigned watched_reads{};
 void check(bool ok, const char *message) {
     if (!ok)
         throw std::runtime_error(message);
@@ -30,6 +32,8 @@ extern "C" DSTATUS disk_status(BYTE) { return 0; }
 extern "C" DRESULT disk_read(BYTE, BYTE *out, LBA_t block, UINT n) {
     if (uint64_t(block) + n > disk.size() / 512)
         return RES_PARERR;
+    if (watched_sector && watched_sector >= block && watched_sector - block < n)
+        ++watched_reads;
     memcpy(out, disk.data() + size_t(block) * 512, size_t(n) * 512);
     return RES_OK;
 }
@@ -155,8 +159,56 @@ int main(int argc, char **argv) try {
     check(f_stat("0:/apps/Custom/renamed.capp.old", &info) == FR_NO_FILE &&
               f_stat("0:/keep.txt", &info) == FR_OK && info.fsize == 64,
           "cleanup and user file");
+    // Count reads of an interior data sector (outside all identity/metadata).
+    FIL existing{};
+    UINT got{};
+    uint8_t value{};
+    const char *renamed = "0:/apps/Custom/renamed.capp";
+    check(first_length>4096 && f_open(&existing,renamed,FA_READ)==FR_OK &&
+          f_lseek(&existing,4096)==FR_OK && f_read(&existing,&value,1,&got)==FR_OK && got==1,
+          "locate installed payload sector");
+    watched_sector=existing.sect;
+    check(watched_sector && f_close(&existing)==FR_OK,"close tracked app");
     auto previous = writes;
     check(attempt(0) && writes == previous, "idempotent replay");
+    check(watched_reads==1,"unchanged app payload verified exactly once during installation");
+    watched_sector=0;
+    write_file("0:/apps/Custom/duplicate.capp",first_data,44);
+    check(!attempt(0) && writes==previous,"fresh preflight rejects duplicate identity before writing");
+    check(f_unlink("0:/apps/Custom/duplicate.capp")==FR_OK,"remove test duplicate");
+    auto damaged=std::vector<uint8_t>(first_data,first_data+first_length);
+    damaged.back()^=1;
+    write_file(renamed,damaged.data(),first_length);
+    check(attempt(0) && apps::digest_file(renamed,first_length,first+22,scratch),
+          "new attempt rechecks and repairs same-length changed app");
+    auto no_write=[](uint32_t){throw std::runtime_error("unexpected flash programming");return false;};
+    Image chosen{};
+    check(select_boot_image(nullptr,flash.data(),scratch,no_write,chosen) && chosen.sequence==le32(header.data()+8),
+          "ordinary boot authenticates installed image");
+    FIL stale{};
+    check(f_open(&stale,"0:/picoos/armed.pup",FA_READ)==FR_OK &&
+          select_boot_image(&stale,flash.data(),scratch,no_write,chosen) && f_close(&stale)==FR_OK,
+          "completed package still on SD does not reinstall");
+    flash[os_offset+512]^=1;
+    check(!select_boot_image(nullptr,flash.data(),scratch,no_write,chosen),"damaged OS still blocked at boot");
+    std::fill(flash.begin(),flash.end(),0xff);
+    auto boot_from_card = [&](bool interrupt){
+        FIL update{};
+        check(f_open(&update,"0:/picoos/armed.pup",FA_READ)==FR_OK,"reopen boot candidate");
+        auto program=[&](uint32_t offset){
+            if(interrupt && offset==os_offset+sizeof(scratch)) return false;
+            memcpy(flash.data()+offset,scratch,sizeof(scratch));
+            return true;
+        };
+        bool launched=select_boot_image(&update,flash.data(),scratch,program,chosen);
+        check(f_close(&update)==FR_OK,"close boot candidate");
+        return launched;
+    };
+    check(!boot_from_card(true) && !select_boot_image(nullptr,flash.data(),scratch,no_write,chosen),
+          "partial install cannot boot with or without its package");
+    check(boot_from_card(false) && chosen.sequence==le32(header.data()+8),
+          "resumed install boots using the new receipt");
+    puts("One data-sector read for unchanged app, duplicate ID rejection, retry repair and cold boot checks passed.");
     printf("Verified signature, both tamper cases, torn sector, FAT app replacement, preserved paths, "
            "receipt and replay (%u apps).\n",
            apps::count);
