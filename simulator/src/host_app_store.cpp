@@ -2,6 +2,7 @@
 #include "capp_reader.hpp"
 #include <calc/capp_discovery.hpp>
 #include <calc/sha256.hpp>
+#include <calc/store_filename.hpp>
 #include <calc/store_version.hpp>
 #include <windows.h>
 #include <algorithm>
@@ -123,9 +124,16 @@ CalcResult HostFiles::store_install(void *ctx, const uint8_t *id, const char *ve
             if (!plain(folder))
                 return CALC_ERROR_IO;
         }
-        auto name = calc::capp::format_application_id(id);
-        std::erase(name, '-');
-        dest = folder / (name + ".capp");
+        const auto identity = id_of(id);
+        for (const unsigned suffix : {0U, 4U, 16U}) {
+            const auto name = calc::store::package_filename(app.metadata.display_name, identity, suffix);
+            dest = folder / name.data();
+            if (GetFileAttributesW(dest.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                if (GetLastError() == ERROR_FILE_NOT_FOUND) break;
+                return CALC_ERROR_IO;
+            }
+            if (suffix == identity.size()) return CALC_ERROR_ALREADY_EXISTS;
+        }
     }
     return MoveFileExW(stage.c_str(), dest.c_str(), flags) ? CALC_OK : CALC_ERROR_IO;
 } catch (const fs::filesystem_error &) {

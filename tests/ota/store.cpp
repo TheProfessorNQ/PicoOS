@@ -57,7 +57,8 @@ int main(int argc, char **argv) try {
     download();
     refresh();
     require(catalog.state(i) == State::current, "new package installed");
-    const auto fresh = directory_iterator(packages)->path();
+    const auto fresh = packages / "System Updater.capp";
+    require(is_regular_file(fresh), "display name used on disk");
     auto data = read_bytes(fresh);
     require(data.size() == catalog.get(i).size(), "download size");
     auto moved = packages / "Mine" / "Personal updater.capp";

@@ -1,5 +1,6 @@
 #include "app/store_install.hpp"
 #include "app/catalog.hpp"
+#include <calc/store_filename.hpp>
 #include <calc/store_version.hpp>
 #include <hardware/watchdog.h>
 #include <algorithm>
@@ -29,6 +30,7 @@ CalcResult app_store::install(UsbFileStore &backend, const uint8_t *id, const ch
     if (!catalog.inspect(downloaded, summary) || summary.application_id != wanted ||
         std::string_view(summary.version.data()) != version)
         return CALC_ERROR_INCOMPATIBLE_ABI;
+    const auto title = summary.display_name;
     identity::Audit audit{};
     const auto found =
         catalog.scan_saved("0:/apps", std::span(&wanted, 1), std::span(&summary, 1), audit);
@@ -45,15 +47,18 @@ CalcResult app_store::install(UsbFileStore &backend, const uint8_t *id, const ch
     } else {
         if (diagnostic && !backend.mkdir("/apps/Diagnostics"))
             return CALC_ERROR_IO;
-        char hexid[33]{};
-        usb_transfer::hex(wanted, hexid);
-        std::snprintf(target.data(), target.size(), "/apps/%s%s.capp", diagnostic ? "Diagnostics/" : "",
-                      hexid);
         FILINFO entry{};
-        std::array<char, 200> full{};
-        std::snprintf(full.data(), full.size(), "0:%s", target.data());
-        if (f_stat(full.data(), &entry) != FR_NO_FILE)
-            return CALC_ERROR_ALREADY_EXISTS;
+        for (const unsigned suffix : {0U, 4U, 16U}) {
+            const auto filename = store::package_filename(title.data(), wanted, suffix);
+            std::snprintf(target.data(), target.size(), "/apps/%s%s", diagnostic ? "Diagnostics/" : "",
+                          filename.data());
+            std::array<char, 200> full{};
+            std::snprintf(full.data(), full.size(), "0:%s", target.data());
+            const auto status = f_stat(full.data(), &entry);
+            if (status == FR_NO_FILE) break;
+            if (status != FR_OK) return CALC_ERROR_IO;
+            if (suffix == wanted.size()) return CALC_ERROR_ALREADY_EXISTS;
+        }
     }
     capp::Sha256Digest digest{};
     std::copy_n(sha, digest.size(), digest.begin());

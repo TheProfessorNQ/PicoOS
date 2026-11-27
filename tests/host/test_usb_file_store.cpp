@@ -1,5 +1,6 @@
 #include "app/usb_file_store.hpp"
 #include "app/store_install.hpp"
+#include <calc/store_filename.hpp>
 #include "capp_reader.hpp"
 #include <filesystem>
 #include <fstream>
@@ -99,6 +100,15 @@ FRESULT f_readdir(DIR* dir,FILINFO* info) {
 }
 FRESULT f_closedir(DIR*) { return fail_directory_close ? FR_DISK_ERR : FR_OK; }
 int main(int argc,char** argv) {
+    const std::array<std::uint8_t,16> sample_id{0xde,0xad,0xbe,0xef};
+    auto filename=[&](std::string_view title,unsigned suffix=0){
+        return std::string(calc::store::package_filename(title,sample_id,suffix).data());
+    };
+    require(filename("D&D Companion")=="D&D Companion.capp","readable app title");
+    require(filename("../Tools: One?")=="Tools One.capp","unsafe characters and path traversal");
+    require(filename("Nul.txt")=="_Nul.txt.capp" && filename("cOm1")=="_cOm1.capp","Windows device names");
+    require(filename("...")=="App.capp" && filename("Demo.PiCoOs-new")=="Demo PiCoOs-new.capp","safe fallback and transaction names");
+    require(filename("Demo",4)=="Demo-deadbeef.capp","readable disambiguation");
     const auto hash=calc::capp::sha256(replacement);
     reset(); disk[target]=original;
     calc::app::UsbFileStore store; staged(store);
@@ -267,7 +277,7 @@ int main(int argc,char** argv) {
         require(inventory().empty(),"new listing");
         require(install(old,before.metadata.version)==CALC_OK && inventory()==before.metadata.version,"new diagnostic installation");
         char hex[33]{};calc::usb_transfer::hex(item.id,hex);
-        const std::string initial=std::string("0:/apps/Diagnostics/")+hex+".capp";
+        const std::string initial="0:/apps/Diagnostics/"+before.metadata.display_name+".capp";
         dirs.insert("0:/apps/Mine");
         const char* moved="0:/apps/Mine/Changed name.capp";
         require(f_rename(initial.c_str(),moved)==FR_OK,"test relocation");
@@ -277,6 +287,19 @@ int main(int argc,char** argv) {
         require(inventory()==after.metadata.version && install(old,before.metadata.version)==CALC_ERROR_ALREADY_EXISTS,"no downgrade");
         disk[initial]=old;
         require(calc::app::app_store::inventory(&item,1)!=CALC_OK,"duplicate identity refused");
+        reset();
+        disk[initial]=original;
+        auto stem=initial.substr(0,initial.size()-5);
+        const auto short_name=stem+"-"+std::string(hex,8)+".capp";
+        const auto long_name=stem+"-"+hex+".capp";
+        require(install(old,before.metadata.version)==CALC_OK && disk[short_name]==old && disk[initial]==original,
+                "occupied title kept and readable suffix used");
+        disk[short_name]=original;
+        require(install(old,before.metadata.version)==CALC_OK && disk[long_name]==old && disk[short_name]==original,
+                "short ID collision preserved");
+        disk[long_name]=original;
+        require(install(old,before.metadata.version)==CALC_ERROR_ALREADY_EXISTS && disk[long_name]==original,
+                "all names occupied without overwrite");
         std::cout<<"Resident install, moved update, integrity, downgrade and duplicate checks passed.\n";
     }
     std::cout<<"USB file store interruption points checked: "<<all_mutations<<'\n';

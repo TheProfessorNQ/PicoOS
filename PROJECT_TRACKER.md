@@ -8,7 +8,7 @@ the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
 
-- [Standard Pico 2 W Preview 3](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-3) includes the [App Store](docs/APP_STORE.md). The catalog contains 32 compiled apps. Next is a single physical acceptance batch for the OTA bootstrap, interrupted recovery, fresh app install and renamed-app update. Stable promotion remains pending.
+- [Standard Pico 2 W Preview 4](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-4) installs individual [App Store](docs/APP_STORE.md) downloads under readable SD filenames. The catalog contains 32 compiled apps. Next is a single physical acceptance batch for the OTA bootstrap, interrupted recovery, fresh app install and renamed-app update. Stable promotion remains pending.
 
 - Settings printer discovery borrows idle app RAM after the reported P1
   restart. The standard Pico 2 W candidate also recognizes Canon CHMP, lists
@@ -4212,7 +4212,7 @@ user's prior authorization, within unchanged 1,152 KiB hard journal boundary.
 
 ## Near-term work queue
 
-- App Store / OTA preview 3: install from the sequence-1 acceptance bootstrap, interrupt/resume the firmware update once, then install and update an individual app and open it on the standard Calc.
+- App Store / OTA preview 4: install from the sequence-1 acceptance bootstrap, interrupt/resume the firmware update once, then install and update an individual app and open it on the standard Calc.
 
 Current priority override (2026-11-21): coordinated candidate preparation and
 then docs/MONDAY_INSTALLATION.md grouped acceptance. Older milestone queues below
@@ -13763,3 +13763,7 @@ combined physical scan/print check are pending.
 ### 2026-11-26 — Independent App Store installs and updates
 
 Added the launcher App Store and shared HTTPS client, optional identity-scoped files service, publisher enrollment and binary catalog publication. Existing packages are updated by UUID at their current paths. Diagnostics and ordinary apps use separate default folders for new installations. Preview 3 includes 32 packages. Publisher certificates and descriptors were checked with the device verifier. The live catalog supported a host install and upgrade of a moved copy of System Updater. The resident storage regression covered corruption, downgrade and duplicate-ID refusal. A separate publisher checkout proved a new release, a version bump, idempotent republishing and rejection of an older version. Signed OTA recovery and interruption checks passed on host FAT32. The actual HTTPS updater downloaded the published 8,107,981-byte Preview 3 byte-for-byte. Pending physical acceptance and stable release are tracked above.
+
+### 2026-11-26 — App Store filenames on SD
+
+Fresh store installs use the display name embedded in the verified package. An occupied name gets a UUID suffix. Updates retain the existing path. GitHub objects stay content-addressed. Verified the standard Pico 2 W cross-build, resident install/rename/collision checks and live host install of System Updater followed by an update at a user-chosen path. The next physical preview session includes inspecting the SD filename.

@@ -6,6 +6,8 @@ The App Store ships in **standard Pico 2 W Preview 3**. An earlier OTA-capable C
 
 Open **App Store** from the launcher with a working network route, a set clock and a writable SD card. F1 refreshes the catalog. F2 cycles through All, Updates and New. Highlight a title and press Enter for its installed version, offered version and size. Press Enter on that screen to install or update. Escape cancels a download or returns to the list. Exit to the launcher to use the installed app.
 
+From Preview 4 on, a fresh store install takes its filename from the verified package title, for example `Calculator.capp` or `D&D Companion.capp`. If the filename is occupied, the new file gets an ID suffix. Unsupported filename characters become spaces, and an empty result uses `App`. Updates preserve the existing filename, including UUID names created by Preview 3. You can rename one of those on your SD card and future updates will follow it.
+
 New everyday apps go into `/apps` and new diagnostics into `/apps/Diagnostics`. Identity comes from the package UUID. Updating preserves its existing folder, filename and private app data. A newer local version is labeled **Newer local**. A private development build carrying the same version as a published build counts as installed. Increment the version to deliver a changed binary through the store.
 
 ## Enroll a developer once
