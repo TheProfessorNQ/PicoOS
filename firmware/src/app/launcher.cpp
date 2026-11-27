@@ -1121,6 +1121,11 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
     if (showing_bluetooth_) return handle_bluetooth_settings(event);
     if (showing_update_) {
 #ifdef PICOOS_OTA
+        if (event.code == raw_f2 && !staged_confirm_) {
+            controller_target_ = !controller_target_;
+            refresh_update();
+            return LauncherAction::redraw;
+        }
         if (event.code == 0x81U && !staged_confirm_) {
             constexpr identity::ApplicationId id{0xf3,0x41,0xa4,0x51,0x8f,0xc8,0x41,0x76,
                                                 0xae,0x0a,0xf8,0x83,0xf1,0x70,0xcc,0x1a};
@@ -1137,7 +1142,7 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
         }
         if (event.code == raw_enter && staged_ready_) {
             if (!staged_confirm_) staged_confirm_=true;
-            else if (picoos::ota::arm(staged_sequence_)) {
+            else if (controller_target_ ? picoos::ota::arm_controller(controller_build_,staged_sequence_) : picoos::ota::arm(staged_sequence_)) {
                 watchdog_reboot(0,0,10);
                 for (;;) tight_loop_contents();
             } else {
@@ -2154,10 +2159,11 @@ void Launcher::draw_printer_settings() {
 
 #ifdef PICOOS_OTA
 void Launcher::refresh_update() {
-        const auto staged=picoos::ota::inspect(staged_sequence_);
+        staged_sequence_=0;
+        const auto staged=controller_target_ ? picoos::ota::inspect_controller(controller_build_, staged_sequence_) : picoos::ota::inspect(staged_sequence_);
         staged_ready_=staged==picoos::ota::Stage::ready;
         staged_confirm_=false;
-        staged_status_=staged_ready_ ? "ENTER: INSTALL DOWNLOADED UPDATE" :
+        staged_status_=controller_target_ && !controller_build_ ? "INITIAL CONTROLLER ROM INSTALL REQUIRED" : staged_ready_ ? "ENTER: INSTALL DOWNLOADED UPDATE" :
             staged==picoos::ota::Stage::missing ? "NO DOWNLOADED UPDATE" :
             staged==picoos::ota::Stage::current ? "ALREADY CURRENT" :
             staged==picoos::ota::Stage::io ? "UPDATE SD READ ERROR" : "INVALID UPDATE";
@@ -2173,9 +2179,20 @@ void Launcher::finish_update_launch(){
 #endif
 void Launcher::draw_update_status() {
     display_.clear(hal::colors::black);
-    display_.draw_text(14, 10, "PICOOS UPDATE", hal::colors::brand_blue,
-                       hal::colors::black, 2);
-    std::array<char, 40> line{};
+    std::array<char,40> line{};
+#ifdef PICOOS_OTA
+    if(controller_target_){
+        display_.draw_text(14,10,"CONTROLLER UPDATE",hal::colors::brand_blue,hal::colors::black,2);
+        std::snprintf(line.data(),line.size(),"INSTALLED  %08lX",static_cast<unsigned long>(controller_build_));
+        display_.draw_text(18,62,controller_build_?line.data():"RESIDENT UPDATER UNAVAILABLE",hal::colors::white,hal::colors::black,1);
+        if(staged_sequence_ && staged_ready_){
+            std::snprintf(line.data(),line.size(),"DOWNLOADED  %08lX",static_cast<unsigned long>(staged_sequence_));
+            display_.draw_text(18,92,line.data(),hal::colors::white,hal::colors::black,1);
+        }
+    } else
+#endif
+    {
+    display_.draw_text(14, 10, "PICOOS UPDATE", hal::colors::brand_blue,hal::colors::black, 2);
     std::snprintf(line.data(), line.size(), "INSTALLED  %u.%u.%u",
                   update_report_.installed.major, update_report_.installed.minor,
                   update_report_.installed.patch);
@@ -2200,6 +2217,10 @@ void Launcher::draw_update_status() {
     std::snprintf(line.data(), line.size(), "INSTALLED RELEASE  %lu",
                   static_cast<unsigned long>(picoos::ota::installed_sequence()));
     display_.draw_text(18, 222, line.data(), hal::colors::white, hal::colors::black, 1);
+#endif
+    }
+#ifdef PICOOS_OTA
+    display_.draw_text(18,246,controller_target_?"F2: SWITCH TO PICOOS":"F2: SWITCH TO CONTROLLER",hal::colors::muted,hal::colors::black,1);
     display_.draw_text(18,158,"F1: CHECK GITHUB FOR UPDATES",hal::colors::white,hal::colors::black,1);
     display_.draw_text(18,185, staged_confirm_ ? "INSTALL AND RESTART?" : staged_status_,
                        hal::colors::brand_orange,hal::colors::black,1);

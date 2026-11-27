@@ -28,6 +28,14 @@ __attribute__((noreturn)) void picoos_glibcxx_assert_fail(
     for (;;) {}
 }
 
+/* The freestanding C++ library may call terminate from a noexcept operation.
+ * Use the same recoverable application fault as the bounds assertion above. */
+__attribute__((noreturn)) void picoos_terminate(void) __asm__("_ZSt9terminatev");
+__attribute__((noreturn)) void picoos_terminate(void) {
+    __builtin_trap();
+    for (;;) {}
+}
+
 static void run_forward(CalcInitializer* begin, CalcInitializer* end) {
     while (begin != end) {
         (*begin)();

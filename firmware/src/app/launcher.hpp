@@ -76,6 +76,7 @@ public:
     void draw(const char* status = nullptr);
 #ifdef PICOOS_OTA
     void finish_update_launch();
+    void set_updatable_controller(uint32_t build) { controller_build_ = build; }
 #endif
     void set_bluetooth_host(void* context,bool (*pair)(void*),void (*cancel)(void*)){
         bluetooth_host_context_=context;bluetooth_pair_host_=pair;bluetooth_cancel_host_=cancel;
@@ -223,7 +224,8 @@ private:
     identity::Audit identity_audit_{};
 #ifdef PICOOS_OTA
     void refresh_update();
-    bool update_launch_{};
+    bool update_launch_{}, controller_target_{};
+    uint32_t controller_build_{};
     uint32_t staged_sequence_{};
     bool staged_ready_{}, staged_confirm_{};
     const char* staged_status_{};

@@ -1,5 +1,15 @@
 # Controller update candidate — 2026-11-21
 
+## Public controller preview 53540114
+
+PicoOS Preview 5 and System Updater 0.2.0 can fetch a signed controller release from the public [controller feed](https://github.com/TheProfessorNQ/PicoOS-Releases/tree/main/controllers). In the downloader F3 selects Controller and F2 selects Preview. Enter checks, then Enter downloads. Back in Update Status, F2 selects the controller; confirm the displayed build to queue it for the boot-time installer. A download alone does not initiate a write. [ROM and SD instructions](CONTROLLER-PUBLIC-INSTALL.md).
+
+The preview pointer is a 112-byte `PCCTRL01` record signed by the PicoOS release authority over its build ID, PCU length and SHA-256. PicoOS checks controller capability, build ordering, target, layout and file size before queuing, and rehashes the complete PCU into a private temporary file before renaming it into the existing recovery path. The PU/1 receiver and its interrupted-write recovery protocol are unchanged. Every published build has its own directory and includes the matching ROM image, corresponding controller source and checksums. Stable promotion requires on-device acceptance.
+
+### Cutting the next preview
+
+Build the resident with `scripts/stm32-updater-build.ps1` and the application with `scripts/stm32-firmware.ps1 stock-updatable-proof`. Give the application a unique build identity and use the host install/update packers to put `initial-install.bin` and `controller-update.pcu` in `build/controller-public/<eight uppercase hexadecimal digits>`. Refresh the release-specific build ID and documentation. `scripts/sign-controller.ps1 -Directory <directory>` verifies both images, packages corresponding source, and signs the descriptor using the existing Windows release key. Run `scripts/test-ota.ps1 -Package <signed-os.pup> -ControllerDirectory <directory>`. Publish with `scripts/publish-controller.ps1 -Directory <directory> -Checkout <clean-public-checkout>`. This publishes the immutable files and preview pointer in one commit. Verify with `picoos_ota_download_check --controller <directory>`. The source archive includes pin information, upstream sources, the license, build instructions and the bench procedure.
+
 ## Current status — 2026-11-23, build5354010B
 The corrected resident and stock-derived controller application are installed.
 Full51268B self-update/readback verification passed; normal polling then reached

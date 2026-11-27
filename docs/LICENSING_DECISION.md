@@ -1,5 +1,7 @@
 # PicoOS Licensing Decision
 
+2026-11-26 — The owner authorized public distribution of the stock-derived keyboard controller, its corresponding source and build files. The controller archive includes GPLv3, third-party sources and their notices. This exception applies to the controller distribution. PicoOS and app source remain in the private repository.
+
 The source repository remains private. On 2026-11-26 the owner authorized a separate public repository for compiled PicoOS firmware and apps. Release artifacts include the third-party notices for the standard Pico 2 W distribution. No first-party open-source license has been selected.
 
 PicoOS has so far been implemented independently. Picoware was studied only as

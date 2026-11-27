@@ -1,5 +1,7 @@
 # PicoOS Recovery and Update Guide
 
+Keyboard controller updates have an independent release channel starting in PicoOS Preview 5. See [controller downloads, ROM installation and recovery](CONTROLLER_UPDATE.md). Installing a PicoOS update alone does not write the keyboard controller.
+
 Individual apps can also be installed or updated from [App Store](APP_STORE.md), available in Preview 3.
 
 ## Signed updates for the standard Pico 2 W

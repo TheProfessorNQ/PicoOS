@@ -25,9 +25,9 @@ try {
     & ./.deps/python-build/python.exe -X utf8 ./scripts/clean-pico2w-uf2.py "$firmware/picoos.uf2" "$Destination/PicoOS - CLEAN INSTALL - Pico 2 W.uf2"
     if($LASTEXITCODE){throw 'Clean UF2 preparation failed.'}
     Copy-Item -LiteralPath "$firmware/picoos.uf2" -Destination "$Destination/PicoOS - SAME LAYOUT UPDATE ONLY.uf2"
-    & $install $resident $application "$Destination/controller/initial-NOT-ACCEPTED.bin" 53540113
+    & $install $resident $application "$Destination/controller/initial-NOT-ACCEPTED.bin" 53540114
     if($LASTEXITCODE){throw 'Combined controller packaging failed.'}
-    & $update $application "$Destination/controller/application-NOT-ACCEPTED.pcu" 53540113
+    & $update $application "$Destination/controller/application-NOT-ACCEPTED.pcu" 53540114
     if($LASTEXITCODE){throw 'Controller update packaging failed.'}
     $personal=@('bootp-assign','calculator','character-map','dice-roller','feature-fit','gage-worksheet','grinding-tracker','network-scanner','notepad','ssh-terminal','tcp-terminal','thermal-adjust','universal-remote','usb-keyboard')
     foreach($app in $apps){
@@ -38,7 +38,7 @@ try {
     foreach($doc in @('APP_GPIO.md','EXTENDED_INSTALLATION.md','MONDAY_INSTALLATION.md','STM32_RECOVERY.md','CONTROLLER_UPDATE.md','SHUTDOWN_SERVICE.md','APP_DEFINED_BLUETOOTH.md','BLUETOOTH_HID_API.md','BLUETOOTH_CLIENT_SERVICES.md','HOSTNAME_LOOKUP.md','RADIO_DEMAND.md','FLASH_LAYOUT_UPGRADE.md')){
         Copy-Item -LiteralPath "docs/$doc" -Destination "$Destination/docs"
     }
-    $metadata=[ordered]@{stage='Software candidate; physical acceptance pending';target='standard Pico 2 W';abi='0.28';flash_layout=4;resident_reservation=1572864;controller_build='53540113';controller_protocol='1.3';apps=$apps.Count;generated=(Get-Date).ToUniversalTime().ToString('o')}
+    $metadata=[ordered]@{stage='Software candidate; physical acceptance pending';target='standard Pico 2 W';abi='0.28';flash_layout=4;resident_reservation=1572864;controller_build='53540114';controller_protocol='1.3';apps=$apps.Count;generated=(Get-Date).ToUniversalTime().ToString('o')}
     $metadata | ConvertTo-Json | Set-Content -Encoding utf8 "$Destination/candidate.json"
     $resolved=(Resolve-Path $Destination).Path
     $lines=@(Get-ChildItem -LiteralPath $resolved -Recurse -File | Sort-Object FullName | ForEach-Object {

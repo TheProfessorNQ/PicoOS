@@ -4,7 +4,8 @@
 
 namespace picoos { namespace stm32 { namespace battery {
 
-constexpr uint32_t controller_build = 0x53540113U;
+constexpr uint32_t controller_build = 0x53540114U;
+inline bool supports_report(uint32_t build) { return build == 0x53540113U || build == controller_build; }
 constexpr uint8_t report_register = 0x13;
 constexpr uint8_t absent = 0x7d;
 constexpr uint8_t settling = 0x7e;

@@ -6,6 +6,7 @@
 #include <diskio.h>
 #include <fstream>
 #include <ota/install.hpp>
+#include <ota/staged.hpp>
 #include <stdexcept>
 #include <vector>
 using namespace picoos::ota;
@@ -50,7 +51,7 @@ extern "C" DRESULT disk_ioctl(BYTE, BYTE cmd, void *arg) {
     return RES_OK;
 }
 int main(int argc, char **argv) try {
-    check(argc == 2, "usage: ota-test <signed.pup>");
+    check(argc == 2 || argc == 4, "usage: ota-test <signed.pup> [release.info controller-update.pcu]");
     std::ifstream input(argv[1], std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)), {});
     Header header{};
@@ -69,6 +70,43 @@ int main(int argc, char **argv) try {
     check(f_mkdir("0:/picoos") == FR_OK && f_mkdir("0:/apps") == FR_OK &&
               f_mkdir("0:/apps/Custom") == FR_OK,
           "make test folders");
+    if(argc==4){
+        const auto load=[](const char* path){
+            std::ifstream input(path,std::ios::binary);
+            return std::vector<uint8_t>(std::istreambuf_iterator<char>(input),{});
+        };
+        auto envelope=load(argv[2]);
+        const auto raw=load(argv[3]);
+        check(envelope.size()==112 && raw.size()>40,"read controller release");
+        const auto build=le32(envelope.data()+8);
+        envelope.insert(envelope.end(),raw.begin(),raw.end());
+        const char* staged="0:/data/f341a4518fc84176ae0af883f170cc1a/ready.ctl";
+        const char* queue="0:/shared/controller-update.pcu";
+        check(f_mkdir("0:/data")==FR_OK && f_mkdir("0:/data/f341a4518fc84176ae0af883f170cc1a")==FR_OK,"private staging folder");
+        auto save=[&](){write_file(staged,envelope.data(),unsigned(envelope.size()));};
+        uint32_t shown{};
+        check(inspect_controller(build-1,shown)==Stage::missing,"empty controller stage");
+        save();
+        check(inspect_controller(build-1,shown)==Stage::ready && shown==build,"valid controller candidate");
+        check(inspect_controller(0,shown)==Stage::unsupported && !arm_controller(0,build),"requires resident");
+        check(inspect_controller(build,shown)==Stage::current && !arm_controller(build+1,build),"no replay or downgrade");
+        envelope[52]^=1;save();
+        check(inspect_controller(build-1,shown)==Stage::invalid && !arm_controller(build-1,build),"controller signature");
+        envelope[52]^=1;envelope[112+20]^=1;save();
+        check(inspect_controller(build-1,shown)==Stage::invalid,"controller destination");
+        envelope[112+20]^=1;envelope.back()^=1;save();
+        FILINFO info{};
+        check(!arm_controller(build-1,build) && f_stat(queue,&info)==FR_NO_FILE,"reject altered payload before queuing");
+        envelope.back()^=1;save();
+        check(!arm_controller(build-1,build+1) && arm_controller(build-1,build),"confirm specific build");
+        check(!arm_controller(build-1,build),"preserve pending install");
+        FIL q{};UINT actual{};
+        std::vector<uint8_t> received(raw.size());
+        check(f_open(&q,queue,FA_READ)==FR_OK && f_size(&q)==raw.size() &&
+            f_read(&q,received.data(),UINT(received.size()),&actual)==FR_OK && actual==raw.size() &&
+            f_close(&q)==FR_OK && received==raw,"byte-exact boot package");
+        puts("Controller signature, target, factory/upgrade/replay policy, corruption and boot handoff verified.");
+    }
     const auto index = header.size() + image.bytes + 2;
     const uint8_t *first = bytes.data() + index;
     auto first_length = le32(first + 2);

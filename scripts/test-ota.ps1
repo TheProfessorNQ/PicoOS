@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Package,
+      [string]$ControllerDirectory,
       [string]$RecoveryBuild='build/firmware-pico2w-validation-storage-capture-controller-update-bluetooth-data-ota')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'visual-studio.ps1')
@@ -12,5 +13,7 @@ $directory='build/ota-recovery-tests'
 if($LASTEXITCODE){throw 'Recovery test configuration failed'}
 & $cmake --build $directory
 if($LASTEXITCODE){throw 'Recovery test build failed'}
-& "$directory/ota-test.exe" $Package
+$fixtures=@($Package)
+if($ControllerDirectory){$fixtures+=@("$ControllerDirectory/release.info","$ControllerDirectory/controller-update.pcu")}
+& "$directory/ota-test.exe" @fixtures
 if($LASTEXITCODE){throw 'Recovery test failed'}

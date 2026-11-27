@@ -1,4 +1,5 @@
 #include "../../common/releases/github.hpp"
+#include <ota/controller_release.hpp>
 namespace {
 using namespace picoos::ota;
 using picoos::releases::Session;
@@ -74,6 +75,42 @@ const char *fetch(const CalcApi &api, Header &candidate, Image &image, bool down
                ? nullptr
                : "SD RENAME FAILED";
 }
+const char* fetch_controller(const CalcApi& api,controller::Descriptor& descriptor,bool download,
+                             bool preview,bool& exit_requested){
+    Session connection(api);
+    if(!download){
+        size_t at=0;
+        auto error=connection.get(preview?"controllers/preview.info":"controllers/stable.info",descriptor.size(),[&](auto bytes){
+            std::memcpy(descriptor.data()+at,bytes.data(),bytes.size());
+            at+=bytes.size();return true;
+        });
+        exit_requested=connection.exit_requested;
+        return error?error:controller::valid(descriptor)?nullptr:"CONTROLLER SIGNATURE INVALID";
+    }
+    if(!controller::valid(descriptor))return "CONTROLLER SIGNATURE INVALID";
+    char path[64]{};
+    std::snprintf(path,sizeof(path),"controllers/%08lX/controller-update.pcu",
+                  static_cast<unsigned long>(le32(descriptor.data()+8)));
+    constexpr char tmp[]="controller.tmp", done[]="ready.ctl";
+    const auto& files=*api.files;CalcFileHandle file{};
+    if(files.open(files.context,tmp,sizeof(tmp)-1,CALC_FILE_OPEN_CREATE|CALC_FILE_OPEN_WRITE|CALC_FILE_OPEN_TRUNCATE,&file)!=CALC_OK)return "CANNOT CREATE SD FILE";
+    auto write=[&](auto bytes){size_t n{};return files.write(files.context,file,bytes.data(),bytes.size(),&n)==CALC_OK && n==bytes.size();};
+    calc::capp::Sha256 hash;std::array<uint8_t,40> pcu{};
+    size_t pos=0;
+    const char* error="SD WRITE FAILED";
+    if(write(std::span(descriptor)))error=connection.get(path,le32(descriptor.data()+12),[&](auto bytes){
+        if(pos<pcu.size())std::memcpy(pcu.data()+pos,bytes.data(),std::min(bytes.size(),pcu.size()-pos));
+        pos+=bytes.size();hash.update(bytes);return write(bytes);
+    });
+    exit_requested=connection.exit_requested;
+    bool ok=!error && controller::matches_package(descriptor,pcu.data()) &&
+        !std::memcmp(hash.finish().data(),descriptor.data()+16,32) && files.flush(files.context,file)==CALC_OK;
+    if(files.close(files.context,file)!=CALC_OK)ok=false;
+    if(!ok){files.remove(files.context,tmp,sizeof(tmp)-1);return error?error:"CONTROLLER PACKAGE INVALID";}
+    const auto removed=files.remove(files.context,done,sizeof(done)-1);
+    if(removed!=CALC_OK && removed!=CALC_ERROR_NOT_FOUND)return "SD REPLACE FAILED";
+    return files.rename(files.context,tmp,sizeof(tmp)-1,done,sizeof(done)-1)==CALC_OK?nullptr:"SD RENAME FAILED";
+}
 } // namespace
 extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi *api, const CalcLaunchInfo *) {
     if (!calc::sdk::compatible(api,
@@ -92,11 +129,14 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi *api, const CalcLa
         screen.text(10, 70, text, 0xffffff);
         screen.present();
     };
+    screen.text(10, 240, "F3: switch PicoOS / controller", 0xaaaaaa);
     screen.text(10, 260, "F2: change channel", 0xaaaaaa);
     screen.text(10, 280, "Enter: continue    Esc: back", 0xaaaaaa);
     status("Stable channel. Enter to check.");
     Header header{};
     Image image{};
+    controller::Descriptor descriptor{};
+    bool controller_mode=false;
     bool checked = false, preview = false, exit_requested = false;
     for (;;) {
         CalcInputEvent e{};
@@ -107,15 +147,18 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi *api, const CalcLa
         if (result == CALC_OK && e.type == CALC_INPUT_EVENT_KEY_DOWN) {
             if (e.key == CALC_KEY_BACK)
                 return CALC_OK;
-            if (e.key == CALC_KEY_FUNCTION_2) {
-                preview = !preview;
+            if (e.key == CALC_KEY_FUNCTION_3 || e.key == CALC_KEY_FUNCTION_2) {
+                if(e.key==CALC_KEY_FUNCTION_3)controller_mode=!controller_mode;
+                else
+                    preview = !preview;
                 checked = false;
                 screen.rectangle(10, 104, 42, 10, 0);
-                status(preview ? "Preview channel. Enter to check." : "Stable channel. Enter to check.");
+                status(controller_mode ? (preview ? "Controller preview. Enter to check." : "Controller stable. Enter to check.") :
+                       (preview ? "PicoOS preview. Enter to check." : "PicoOS stable. Enter to check."));
             }
             if (e.key == CALC_KEY_CONFIRM) {
                 status(checked ? "Downloading and verifying..." : "Checking GitHub...");
-                const auto error = fetch(*api, header, image, checked, preview, exit_requested);
+                const auto error = controller_mode ? fetch_controller(*api,descriptor,checked,preview,exit_requested) : fetch(*api, header, image, checked, preview, exit_requested);
                 if (exit_requested)
                     return CALC_OK;
                 if (error) {
@@ -123,12 +166,13 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi *api, const CalcLa
                     checked = false;
                 } else if (!checked) {
                     char text[48];
-                    std::snprintf(text, sizeof(text), "Release %lu. Enter to download.",
+                    if(controller_mode)std::snprintf(text,sizeof(text),"Controller %08lX. Enter to download.",static_cast<unsigned long>(le32(descriptor.data()+8)));
+                    else std::snprintf(text, sizeof(text), "Release %lu. Enter to download.",
                                   (unsigned long)image.sequence);
                     status(text);
                     checked = true;
                 } else {
-                    status("Ready. Open Settings > Update Status.");
+                    status(controller_mode ? "Select Controller in Update Status." : "Ready. Open Settings > Update Status.");
                     checked = false;
                 }
             }

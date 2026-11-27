@@ -642,7 +642,7 @@ if(PICOOS_OTA)
     set(ecc_dir "${PICO_SDK_PATH}/lib/btstack/3rd-party/micro-ecc")
     pico_add_linker_script_override_path(picoos "${ota_dir}/application" GLOB_FILES)
     target_compile_definitions(picoos PRIVATE PICOOS_OTA=1 ENABLE_MICRO_ECC_ECDSA ENABLE_MICO_ECC_ECDSA)
-    target_sources(picoos PRIVATE "${ecc_dir}/uECC.c" src/ota/staged.cpp)
+    target_sources(picoos PRIVATE "${ecc_dir}/uECC.c" src/ota/staged.cpp src/ota/controller_staged.cpp)
     target_include_directories(picoos PRIVATE "${ecc_dir}")
     # Recovery uses the same UTF-8 app names as the resident launcher.
     set(recovery_fs "${CMAKE_CURRENT_BINARY_DIR}/recovery-fat")

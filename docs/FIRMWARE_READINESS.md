@@ -1,5 +1,7 @@
 # Firmware readiness — current assessment
 
+2026-11-26 — Standard Pico 2 W Preview 5 and CPI2.0 CKS32F103RBT6 controller candidate `53540114`. Cross-builds and signed-release FatFs tests pass for fresh download, exact queued bytes, incorrect target, altered image, factory controller, replay and pending-package preservation. Physical acceptance remains pending for one network-staged controller installation, build readback and keyboard check. The proven PU/1 resident is identical to the previous hardware-tested resident. Stable promotion remains pending.
+
 2026-11-26 — Preview 4 adds readable filenames to new App Store installs. Verified on the host with actual store downloads and the resident installer, and built for the standard Pico 2 W. Inspect the resulting SD filename during the pending grouped physical acceptance.
 
 2026-11-26 — Standard Pico 2 W App Store preview 3. The signed 32-app catalog, anonymous HTTPS installation, renamed-app upgrade, resident storage transaction, and coordinated OTA recovery passed on the host. Physical installation, interruption and launch on this candidate still require one grouped acceptance session. See [App Store](APP_STORE.md).

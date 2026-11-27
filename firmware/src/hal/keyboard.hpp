@@ -53,6 +53,7 @@ public:
     void reset_input_behavior();
     [[nodiscard]] std::size_t worker_stack_free_bytes() const;
     [[nodiscard]] std::uint32_t controller_build_id() const { return controller_build_id_; }
+    [[nodiscard]] bool controller_updatable() const { return controller_updatable_; }
     [[nodiscard]] bool extended_input() const { return extended_input_; }
     bool read_rtc(picoos::stm32::HardwareRtcSnapshot& value);
     bool set_rtc(std::uint32_t seconds);
@@ -99,6 +100,7 @@ private:
     bool initialized_{};
     std::uint32_t controller_build_id_{};
     bool extended_input_{};
+    bool controller_updatable_{};
     ControllerKeys* controller_keys_{};
     SemaphoreHandle_t bus_mutex_{};
     QueueHandle_t samples_{};

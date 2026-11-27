@@ -899,6 +899,9 @@ int picoos_shell_main() {
                                  persistent_flash_mutation_enabled,
                                  network_time.wifi_settings(), application_services.api()->display);
     launcher.set_storage_available(storage_ready);
+#if defined(PICOOS_OTA) && defined(PICOOS_CONTROLLER_UPDATE)
+    launcher.set_updatable_controller(keyboard.controller_updatable() ? keyboard.controller_build_id() : 0);
+#endif
     if (display_ready) keyboard.set_battery_popup_handler([] {
         calc::hal::BatteryState battery{};
         static_cast<void>(keyboard.read_battery(battery));

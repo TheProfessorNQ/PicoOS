@@ -8,6 +8,8 @@ the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
 
+- Standard Pico 2 W Preview 5 / System Updater 0.2.0 downloads controller updates independently of OS updates. Public controller preview `53540114` includes the 64 KiB classic ROM image, 50,212-byte PCU and corresponding source. Next is one grouped on-device installation and controller identity/input check before Stable promotion.
+
 - [Standard Pico 2 W Preview 4](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-4) installs individual [App Store](docs/APP_STORE.md) downloads under readable SD filenames. The catalog contains 32 compiled apps. Next is a single physical acceptance batch for the OTA bootstrap, interrupted recovery, fresh app install and renamed-app update. Stable promotion remains pending.
 
 - Settings printer discovery borrows idle app RAM after the reported P1
@@ -13767,3 +13769,7 @@ Added the launcher App Store and shared HTTPS client, optional identity-scoped f
 ### 2026-11-26 — App Store filenames on SD
 
 Fresh store installs use the display name embedded in the verified package. An occupied name gets a UUID suffix. Updates retain the existing path. GitHub objects stay content-addressed. Verified the standard Pico 2 W cross-build, resident install/rename/collision checks and live host install of System Updater followed by an update at a user-chosen path. The next physical preview session includes inspecting the SD filename.
+
+### 2026-11-26 — Publish controller firmware and install it through PicoOS
+
+Decision: publish controller binaries, corresponding controller source and build scripts in the public releases repository, while keeping PicoOS/app sources private. Use an independent signed controller channel and the existing PU/1 recovery path. Verified the combined image contains the exact same 50,172 application bytes as the PCU; real FatFs tests reject wrong target, corruption, stock controllers, pending updates and downgrades. PicoOS occupies 1,416,312 bytes on the standard target. The updater TLS client also staged the published controller preview byte for byte. Public candidate downloads and the classic first-install procedure are documented in docs/CONTROLLER_UPDATE.md. This candidate has not been flashed to a device.

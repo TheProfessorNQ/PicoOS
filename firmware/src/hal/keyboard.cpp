@@ -17,9 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <new>
-#if defined(PICOOS_CONTROLLER_UPDATE)
 #include <picoos/stm32/update_entry.hpp>
-#endif
 
 namespace calc::hal {
 namespace {
@@ -73,6 +71,7 @@ bool Keyboard::probe() {
         return false;
     }
     controller_build_id_ = 0U;
+    controller_updatable_ = false;
     extended_input_ = false;
     // Additive stock-derived identity probe. Stock returns two zero bytes for
     // unused register0x0f; never send a framed command to an unidentified peer.
@@ -99,6 +98,7 @@ bool Keyboard::probe() {
                     (static_cast<std::uint32_t>(identity[7]) << 24U);
                 stm32_controller_set_build(controller_build_id_);
                 const auto capabilities = picoos_stm32_read_u32_le(identity.data() + 8);
+                controller_updatable_ = (capabilities & picoos::stm32::update::updater_capability) != 0;
                 extended_input_ = (capabilities & ControllerKeys::required_capabilities) ==
                     ControllerKeys::required_capabilities;
                 if (extended_input_) {
@@ -482,7 +482,7 @@ bool Keyboard::read_battery(BatteryState& state) {
     const BusLock lock(bus_mutex_);
     std::uint16_t value{};
     state = {};
-    const bool qualified = controller_build_id_ == gauge::controller_build;
+    const bool qualified = gauge::supports_report(controller_build_id_);
     const auto reg = qualified ? gauge::report_register : battery_register;
     if (!read_register(reg, value) || static_cast<std::uint8_t>(value) != reg) {
         return false;
@@ -503,7 +503,7 @@ bool Keyboard::read_battery(BatteryState& state) {
 bool Keyboard::standby_on_battery() {
     const BusLock lock(bus_mutex_);
     std::uint16_t response{};
-    return (controller_build_id_ == 0x53540112U || controller_build_id_ == picoos::stm32::battery::controller_build) &&
+    return (controller_build_id_ == 0x53540112U || picoos::stm32::battery::supports_report(controller_build_id_)) &&
            read_register(0x12, response) && response == 0x0112;
 }
 

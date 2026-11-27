@@ -3,6 +3,31 @@
 #include "../../apps/system-updater/src/main.cpp"
 #include "network_fixture.hpp"
 int main(int argc, char **argv) {
+    if(argc==3 && std::string_view(argv[1])=="--controller"){
+        const auto dir=std::filesystem::path(argv[2]);
+        auto read=[](const auto& path){
+            std::ifstream f(path,std::ios::binary);
+            return std::vector<uint8_t>(std::istreambuf_iterator<char>(f),{});
+        };
+        auto expected=read(dir/"release.info");
+        auto raw=read(dir/"controller-update.pcu");
+        ReleaseNetwork network;
+        picoos::sim::HostFiles files;
+        auto app=dir/"download-check"/"app";
+        if(files.begin(app)!=CALC_OK)return 1;
+        network.api.files=files.api();
+        controller::Descriptor d{};
+        bool quit=false;
+        for(bool download : {false,true}){
+            if(const char* error=fetch_controller(network.api,d,download,true,quit)){puts(error);return 1;}
+            if(!std::equal(expected.begin(),expected.end(),d.begin(),d.end()))return 1;
+        }
+        files.end();
+        expected.insert(expected.end(),raw.begin(),raw.end());
+        if(read(app/"ready.ctl")!=expected || std::filesystem::exists(app/"controller.tmp"))return 1;
+        puts("Controller preview downloaded with the application TLS client and matched both local artifacts.");
+        return 0;
+    }
     if (argc != 2) {
         fprintf(stderr, "Specify the expected, locally signed .pup file.\n");
         return 1;
