@@ -1121,23 +1121,20 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
     if (showing_bluetooth_) return handle_bluetooth_settings(event);
     if (showing_update_) {
 #ifdef PICOOS_OTA
-        if (event.code == raw_f2 && !staged_confirm_) {
+        if (event.code == raw_f3 && !staged_confirm_) {
             controller_target_ = !controller_target_;
             refresh_update();
             return LauncherAction::redraw;
         }
-        if (event.code == 0x81U && !staged_confirm_) {
-            constexpr identity::ApplicationId id{0xf3,0x41,0xa4,0x51,0x8f,0xc8,0x41,0x76,
-                                                0xae,0x0a,0xf8,0x83,0xf1,0x70,0xcc,0x1a};
-            const auto found=catalog_.scan_saved("0:/apps",std::span(&id,1),
-                std::span(apps_).first(1),identity_audit_);
-            if(found.app_count==1 && identity_audit_.complete() && !identity_audit_.duplicate(id) &&
-               apps_[0].status==PackageSummaryStatus::launchable) {
-                update_launch_=true;
-                return LauncherAction::launch_requested;
-            }
-            static_cast<void>(scan());
-            staged_status_="INSTALL SYSTEM UPDATER.CAPP";
+        if (event.code == raw_f2 && !staged_confirm_) {
+            preview_channel_ = !preview_channel_;
+            return LauncherAction::redraw;
+        }
+        if ((event.code == 0x81U || (event.code == raw_enter && !staged_ready_)) && !staged_confirm_) {
+            return LauncherAction::check_update;
+        }
+        if (event.code == raw_escape && staged_confirm_) {
+            staged_confirm_=false;
             return LauncherAction::redraw;
         }
         if (event.code == raw_enter && staged_ready_) {
@@ -1699,7 +1696,13 @@ void Launcher::draw_settings() {
             else
                 std::snprintf(value.data(), value.size(), "%u SAVED",
                               static_cast<unsigned>(bluetooth_controller_.saved_count()));
-        } else if(item == Setting::update_status)std::snprintf(value.data(), value.size(), "%s", update::short_text(update_report_));
+        } else if(item == Setting::update_status) {
+#ifdef PICOOS_OTA
+            std::snprintf(value.data(), value.size(), "OPEN");
+#else
+            std::snprintf(value.data(), value.size(), "%s", update::short_text(update_report_));
+#endif
+        }
         else if(item == Setting::wifi)std::snprintf(value.data(),value.size(),"%u SAVED",static_cast<unsigned>(wifi_backend_.catalog->count));
         else if(item == Setting::tcp_route)std::snprintf(value.data(),value.size(),"%s",settings::tcp_route_text(settings_.tcp_route));
         else if(item == Setting::accessory_mode)std::snprintf(value.data(),value.size(),"%s",settings_.gpio_header?"GPIO":"ETHERNET");
@@ -2169,11 +2172,10 @@ void Launcher::refresh_update() {
             staged==picoos::ota::Stage::io ? "UPDATE SD READ ERROR" : "INVALID UPDATE";
 }
 
-void Launcher::finish_update_launch(){
-    if(!update_launch_) return;
-    update_launch_=false;
-    static_cast<void>(scan());
+void Launcher::finish_update(bool downloaded, const char* error) {
     refresh_update();
+    staged_confirm_=downloaded && staged_ready_;
+    if (error) staged_status_=error;
     draw_update_status();
 }
 #endif
@@ -2189,9 +2191,29 @@ void Launcher::draw_update_status() {
             std::snprintf(line.data(),line.size(),"DOWNLOADED  %08lX",static_cast<unsigned long>(staged_sequence_));
             display_.draw_text(18,92,line.data(),hal::colors::white,hal::colors::black,1);
         }
-    } else
-#endif
-    {
+    } else {
+        display_.draw_text(14, 10, "PICOOS UPDATE", hal::colors::brand_blue, hal::colors::black, 2);
+        const auto installed = picoos::ota::installed_sequence();
+        std::snprintf(line.data(), line.size(), "INSTALLED RELEASE  %lu", static_cast<unsigned long>(installed));
+        display_.draw_text(18, 62, installed ? line.data() : "INSTALLED RELEASE UNKNOWN",
+                           hal::colors::white, hal::colors::black, 1);
+        if (staged_sequence_) {
+            std::snprintf(line.data(), line.size(), "DOWNLOADED RELEASE  %lu",
+                          static_cast<unsigned long>(staged_sequence_));
+            display_.draw_text(18, 92, line.data(), hal::colors::white, hal::colors::black, 1);
+        }
+    }
+    if (!staged_confirm_) {
+        display_.draw_text(18,138,preview_channel_?"CHANNEL: PREVIEW":"CHANNEL: STABLE",hal::colors::white,hal::colors::black,1);
+        display_.draw_text(18,222,"F2: CHANGE CHANNEL   F3: CHANGE TARGET",hal::colors::muted,hal::colors::black,1);
+        if (staged_ready_) display_.draw_text(18,246,"F1: CHECK FOR ANOTHER UPDATE",hal::colors::muted,hal::colors::black,1);
+    }
+    display_.draw_text(18,185, staged_confirm_ ? "INSTALL AND RESTART?" : staged_status_,
+                       hal::colors::brand_orange,hal::colors::black,1);
+    display_.draw_text(18,270,staged_confirm_ ? "ENTER: INSTALL   ESC: LATER" :
+                       staged_ready_ ? "ENTER: CONTINUE   ESC: BACK" : "ENTER: CHECK FOR UPDATES   ESC: BACK",
+                       hal::colors::muted,hal::colors::black,1);
+#else
     display_.draw_text(14, 10, "PICOOS UPDATE", hal::colors::brand_blue,hal::colors::black, 2);
     std::snprintf(line.data(), line.size(), "INSTALLED  %u.%u.%u",
                   update_report_.installed.major, update_report_.installed.minor,
@@ -2213,20 +2235,6 @@ void Launcher::draw_update_status() {
     display_.draw_text(18, 132, line.data(), available ? hal::colors::brand_orange
                                                        : hal::colors::amber,
                        hal::colors::black, 1);
-#ifdef PICOOS_OTA
-    std::snprintf(line.data(), line.size(), "INSTALLED RELEASE  %lu",
-                  static_cast<unsigned long>(picoos::ota::installed_sequence()));
-    display_.draw_text(18, 222, line.data(), hal::colors::white, hal::colors::black, 1);
-#endif
-    }
-#ifdef PICOOS_OTA
-    display_.draw_text(18,246,controller_target_?"F2: SWITCH TO PICOOS":"F2: SWITCH TO CONTROLLER",hal::colors::muted,hal::colors::black,1);
-    display_.draw_text(18,158,"F1: CHECK GITHUB FOR UPDATES",hal::colors::white,hal::colors::black,1);
-    display_.draw_text(18,185, staged_confirm_ ? "INSTALL AND RESTART?" : staged_status_,
-                       hal::colors::brand_orange,hal::colors::black,1);
-    display_.draw_text(18,270,staged_ready_ ? "ENTER: CONTINUE   ESC: BACK" : "ESC: BACK",
-                       hal::colors::muted,hal::colors::black,1);
-#else
     display_.draw_text(18, 185, "UPDATES ARE MANUAL UF2 ONLY", hal::colors::muted,
                        hal::colors::black, 1);
     display_.draw_text(18, 207, "NO AUTOMATIC FLASHING", hal::colors::muted,
@@ -2327,9 +2335,6 @@ void Launcher::draw_install_progress(const AppSummary& app, const std::uint32_t 
 }
 
 const AppSummary* Launcher::selected_app() const {
-#ifdef PICOOS_OTA
-    if(update_launch_)return &apps_[0];
-#endif
     if (model_.count() == 0U) return nullptr;
     const auto selection = model_.selection(model_.selected());
     if (selection.kind != launcher::EntryKind::application ||

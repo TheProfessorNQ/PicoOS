@@ -48,10 +48,6 @@ bool WifiTcpStreamBackend::valid_handle(const CalcTcpStreamHandle handle) const 
     return handle != CALC_INVALID_TCP_STREAM_HANDLE && handle == handle_;
 }
 
-std::size_t WifiTcpStreamBackend::receive_free_locked() const {
-    return receive_.size() - receive_size_;
-}
-
 void WifiTcpStreamBackend::close_pcb_locked(const bool abort) {
     tcp_pcb* pcb = pcb_;
     pcb_ = nullptr;
@@ -77,9 +73,10 @@ void WifiTcpStreamBackend::reset_locked() {
     timeout_ms_ = 0U;
     bytes_sent_ = 0U;
     bytes_received_ = 0U;
-    receive_head_ = 0U;
-    receive_size_ = 0U;
-    receive_.fill(0U);
+    if (pending_rx_) {
+        pbuf_free(pending_rx_);
+        pending_rx_ = nullptr;
+    }
 }
 
 void WifiTcpStreamBackend::update_timeout_locked() {
@@ -129,8 +126,6 @@ CalcResult WifiTcpStreamBackend::open(const CalcTcpStreamOpenRequest& request,
     timeout_ms_ = request.timeout_milliseconds;
     bytes_sent_ = 0U;
     bytes_received_ = 0U;
-    receive_head_ = 0U;
-    receive_size_ = 0U;
     pending_request_=request;waiting_wifi_=true;
     if(ready_callback_(ready_context_))start_socket_locked();
     handle = handle_;
@@ -237,16 +232,13 @@ CalcResult WifiTcpStreamBackend::read(const CalcTcpStreamHandle handle,
         return CALC_ERROR_INVALID_ARGUMENT;
     }
     update_timeout_locked();
-    if (receive_size_ != 0U) {
-        auto* output = static_cast<std::uint8_t*>(destination);
-        received = std::min(capacity, receive_size_);
-        const std::size_t first = std::min(received, receive_.size() - receive_head_);
-        std::copy_n(receive_.begin() + receive_head_, first, output);
-        if (first < received)
-            std::copy_n(receive_.begin(), received - first, output + first);
-        receive_head_ = (receive_head_ + received) % receive_.size();
-        receive_size_ -= received;
+    if (pending_rx_) {
+        const auto count = static_cast<u16_t>(std::min<std::size_t>(capacity, pending_rx_->tot_len));
+        received = pbuf_copy_partial(pending_rx_, destination, count, 0);
+        pending_rx_ = pbuf_free_header(pending_rx_, static_cast<u16_t>(received));
         bytes_received_ += received;
+        // Grant fresh window space only after the application frees it.
+        if (pcb_ != nullptr) tcp_recved(pcb_, static_cast<u16_t>(received));
         cyw43_arch_lwip_end();
         return CALC_OK;
     }
@@ -329,7 +321,7 @@ err_t WifiTcpStreamBackend::connected_callback(void* context, tcp_pcb*,
     return ERR_OK;
 }
 
-err_t WifiTcpStreamBackend::receive_callback(void* context, tcp_pcb* pcb,
+err_t WifiTcpStreamBackend::receive_callback(void* context, tcp_pcb*,
                                              pbuf* packet, const err_t error) {
     auto& self = *static_cast<WifiTcpStreamBackend*>(context);
     if (packet == nullptr) {
@@ -337,20 +329,12 @@ err_t WifiTcpStreamBackend::receive_callback(void* context, tcp_pcb* pcb,
         return ERR_OK;
     }
     if (error != ERR_OK) return error;
-    if (packet->tot_len > self.receive_free_locked()) return ERR_MEM;
-    const std::size_t tail = (self.receive_head_ + self.receive_size_) % self.receive_.size();
-    const std::size_t first = std::min<std::size_t>(packet->tot_len,
-                                                    self.receive_.size() - tail);
-    static_cast<void>(pbuf_copy_partial(packet, self.receive_.data() + tail,
-                                        static_cast<u16_t>(first), 0U));
-    if (first < packet->tot_len) {
-        static_cast<void>(pbuf_copy_partial(
-            packet, self.receive_.data(),
-            static_cast<u16_t>(packet->tot_len - first), static_cast<u16_t>(first)));
-    }
-    self.receive_size_ += packet->tot_len;
-    tcp_recved(pcb, packet->tot_len);
-    pbuf_free(packet);
+    // lwIP can coalesce an entire window. Retain its existing buffers and
+    // release them as the application reads, including after an orderly FIN.
+    const unsigned queued = self.pending_rx_ ? self.pending_rx_->tot_len : 0;
+    if (queued + packet->tot_len > TCP_WND) return ERR_MEM;
+    if (self.pending_rx_) pbuf_cat(self.pending_rx_, packet);
+    else self.pending_rx_ = packet;
     return ERR_OK;
 }
 

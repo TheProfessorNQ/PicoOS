@@ -1,3 +1,7 @@
+#ifdef PICOOS_OTA
+#include "ota/resident_download.hpp"
+#include "ota/staged.hpp"
+#endif
 #include "app/usb_keyboard.hpp"
 #include "app/launch_connectivity.hpp"
 #include "app/battery_popup.hpp"
@@ -135,6 +139,7 @@ std::array<calc::app::FolderSummary, maximum_discovered_folders> discovered_fold
 struct ValidationRunResult {
     const char* message;
     bool returned{};
+    CalcResult app_result{CALC_ERROR_INVALID_STATE};
 };
 
 ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
@@ -239,7 +244,7 @@ ValidationRunResult run_validation_fixture(const calc::app::AppSummary& summary,
     if (result.status != app::RunStatus::returned) return {"STAGE 2 RUNTIME ERROR"};
     // Recents records use, not the app's business result. A normal return after
     // cancellation or an unavailable feature still means the app was opened.
-    return {result.application_result == CALC_OK ? "STAGE 2 RETURNED" : "STAGE 2 APP ERROR", true};
+    return {result.application_result == CALC_OK ? "STAGE 2 RETURNED" : "STAGE 2 APP ERROR", true, result.application_result};
 }
 #endif
 
@@ -1260,7 +1265,7 @@ int picoos_shell_main() {
                     else launcher.draw_launch_status("USB CLEANUP FAILED - RESTART");
                 }
             } else if (event.state == calc::hal::KeyState::pressed &&
-                event.code == diagnostics_key) {
+                event.code == diagnostics_key && (showing_diagnostics || launcher.catalog_visible())) {
                 showing_diagnostics = !showing_diagnostics;
                 launcher.invalidate_display();
                 if (showing_diagnostics) {
@@ -1303,7 +1308,7 @@ int picoos_shell_main() {
                                      storage_ready, storage_message, boot_fault, keyboard.controller_build_id());
                 }
             } else if (!showing_diagnostics) {
-                const calc::app::LauncherAction action = launcher.handle(event);
+                const auto action = launcher.handle(event);
                 if (action == calc::app::LauncherAction::redraw) {
                     launcher.draw(safe_mode ? "SAFE MODE" : nullptr);
                 } else if (action == calc::app::LauncherAction::shutdown_requested) {
@@ -1316,6 +1321,24 @@ int picoos_shell_main() {
                     backlight_power.configure(os_settings.dim_timeout_seconds,
                                               time_us_64() / 1'000U);
                     launcher.draw(safe_mode ? "SAFE MODE" : nullptr);
+#ifdef PICOOS_OTA
+                } else if (action == calc::app::LauncherAction::check_update) {
+                    CalcResult result = CALC_ERROR_IO;
+                    calc::hal::ApplicationRamLease arena(calc::hal::ApplicationRamLease::Use::launcher);
+                    if (arena && storage_ready && select_application_network() == CALC_OK &&
+                        application_services.restore_after_application() && application_files.begin_system_update() == CALC_OK) {
+                        calc::app::LaunchConnectivity connectivity(wired_backend,network_time,bluetooth_manager,os_settings.tcp_route);
+                        connectivity.apply(CALC_CAPP_STARTUP_ROUTED);
+                        result = picoos::ota::run_resident_download(*application_services.api(),
+                            launcher.controller_target(), launcher.preview_channel(), launcher.controller_target()
+                                ? keyboard.controller_build_id() : picoos::ota::installed_sequence());
+                        const bool clean = application_services.restore_after_application() && application_files.end() == CALC_OK;
+                        arena.cleanup_pending(!clean);
+                        if (!clean) result = CALC_ERROR_IO;
+                    }
+                    launcher.finish_update(result == CALC_OK, result == CALC_OK || result == CALC_ERROR_CANCELLED
+                        ? nullptr : result == CALC_ERROR_ALREADY_EXISTS ? "ALREADY UP TO DATE" : "UPDATE SERVICES UNAVAILABLE");
+#endif
                 } else if (action == calc::app::LauncherAction::launch_requested) {
                     const auto* selected = launcher.selected_app();
                     if (selected != nullptr) {
@@ -1333,10 +1356,11 @@ int picoos_shell_main() {
                                 application_flash.storage(), application_services, fault_manager,
                                 keyboard, application_files, package_resources,
                                 wired_backend,network_time,bluetooth_manager,os_settings.tcp_route);
-                            if (result.returned) launcher.record_returned_launch();
                             std::printf("stage2 network after wifi=%s time_state=%u\n",
                                 network_time.wifi_ready() ? "up" : "down",
                                 static_cast<unsigned>(network_time.status()));
+
+                            if (result.returned) launcher.record_returned_launch();
                             launcher.draw(result.message);
 #else
                             launcher.draw_launch_status("LAUNCH LOCKED UNTIL TESTED");
@@ -1345,9 +1369,6 @@ int picoos_shell_main() {
 #endif
                         }
                     }
-#ifdef PICOOS_OTA
-                    launcher.finish_update_launch();
-#endif
                 }
             }
             if (event.state == calc::hal::KeyState::pressed &&

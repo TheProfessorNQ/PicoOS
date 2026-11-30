@@ -1,8 +1,16 @@
 # OS implementation audit — current inventory
 
+2026-11-30 � Standard Pico 2 W sequence 12 is a local firmware-only candidate. The signed OTA is 1,314,528 bytes with zero app bytes. Device adoption requires a one-time Pico BOOTSEL update because the earlier protected bootstrap rejects empty app payloads. The legacy public channel remains on 11. Next is device acceptance of the new bootstrap and firmware-only OTA before Stable promotion.
+
+2026-11-30 � The standard board firmware contains its own HTTPS client for System Update. The OTA bundle omits the retired app, and the launcher skips existing copies by identity. On-device acceptance of the new resident path is pending.
+
+2026-11-30 — Standard Pico 2 W Settings owns checking, staging and installation confirmation for PicoOS and controller updates. The matching 0.3.0 helper returns after verifying and closing the download. Host download and signed recovery checks passed. Next physical check is the download-to-confirmation transition on the new firmware.
+
 2026-11-27 — Standard Pico 2 W Preview 6 avoids duplicate resource, recovery inventory and boot receipt reads. Network delivery updates the resource service; the two recovery changes ship in the BOOTSEL bootstrap. The current hardware acceptance batch remains open.
 
 2026-11-26 — Implemented the network-to-controller installer in PicoOS Preview 5 and System Updater 0.2.0. Controller build 53540114 includes a classic 64 KiB install image, an application-only PCU and corresponding source. The next hardware check is a network download, confirmed installation and controller identity/keyboard check in the existing acceptance batch.
+
+2026-11-30 — On local build 7, the user confirmed the App Store downloaded Network Scanner over Wi-Fi and completed a fresh install on the standard shop Pico 2 W. On-card filename inspection and updating an existing app in a custom folder remain open.
 
 2026-11-26 — Preview 4 adds readable filenames to new App Store installs. Verified on the host with actual store downloads and the resident installer, and built for the standard Pico 2 W. Inspect the resulting SD filename during the pending grouped physical acceptance.
 

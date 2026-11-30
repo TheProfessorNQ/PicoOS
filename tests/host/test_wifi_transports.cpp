@@ -21,6 +21,7 @@ std::uint64_t micros{};
 err_t connect_error{},write_error{},output_error{},close_error{};
 u16_t send_space=4'096;
 unsigned aborted{},closed{};
+unsigned receive_credit{};
 std::vector<std::uint8_t> spool;
 void locked(){require(depth>0,"raw TCP operation requires lwIP lock");}
 void established(){locked();require(pcb.connected(pcb.context,&pcb,ERR_OK)==ERR_OK,"connection callback");}
@@ -49,8 +50,27 @@ err_t tcp_close(tcp_pcb* p){locked();require(!p->context && !p->error && !p->rec
 u16_t tcp_sndbuf(tcp_pcb*){locked();return send_space;}
 err_t tcp_write(tcp_pcb*,const void*,u16_t,int){locked();return write_error;}
 err_t tcp_output(tcp_pcb*){locked();return output_error;}
-void tcp_recved(tcp_pcb*,u16_t){locked();}
-u16_t pbuf_copy_partial(const pbuf* p,void* d,u16_t n,u16_t off){locked();std::memcpy(d,static_cast<const char*>(p->payload)+off,n);return n;}
+void tcp_recved(tcp_pcb*,u16_t size){locked();receive_credit+=size;}
+u16_t pbuf_copy_partial(const pbuf* p,void* d,u16_t n,u16_t off){
+    locked(); u16_t copied=0;
+    while(p && copied<n){
+        if(off>=p->len){off-=p->len;p=p->next;continue;}
+        const auto take=static_cast<u16_t>(std::min(n-copied,p->len-off));
+        std::memcpy(static_cast<char*>(d)+copied,static_cast<const char*>(p->payload)+off,take);
+        copied+=take;off=0;p=p->next;
+    }
+    return copied;
+}
+void pbuf_cat(pbuf* head,pbuf* tail){
+    locked();
+    for(;;head=head->next){head->tot_len+=tail->tot_len;if(!head->next){head->next=tail;return;}}
+}
+pbuf* pbuf_free_header(pbuf* p,u16_t size){
+    locked();
+    while(p && size>=p->len){size-=p->len;p=p->next;}
+    if(p){p->payload=static_cast<const char*>(p->payload)+size;p->len-=size;p->tot_len-=size;}
+    return p;
+}
 unsigned pbuf_free(pbuf*){locked();return 1;}
 udp_pcb* udp_new_ip_type(int){locked();require(!udp.live,"no UDP leak");udp={};udp.live=true;return &udp;}
 err_t udp_bind(udp_pcb*,const ip_addr_t*,u16_t port){locked();require(port>=49152,"random ephemeral DNS port");return ERR_OK;}
@@ -178,6 +198,28 @@ int main(){
         require(api->read(api->context,handle,out.data(),out.size(),&count)==CALC_OK && count==8 && out==bytes,"buffer survives orderly FIN");
         require(api->read(api->context,handle,out.data(),out.size(),&count)==CALC_ERROR_IO && count==0,"EOF after buffer drained");
         require(api->close(api->context,handle)==CALC_OK,"close EOF");
+        require(api->open(api->context,&request,&handle)==CALC_OK,"open bulk download");
+        std::array<std::uint8_t,TCP_WND> window{};
+        for (std::size_t i=0; i<window.size(); ++i) window[i]=static_cast<std::uint8_t>(i);
+        constexpr u16_t prefix=5000;
+        pbuf burst{prefix,window.data()};
+        pbuf tail{static_cast<u16_t>(window.size()-prefix),window.data()+prefix};
+        receive_credit=0;
+        cyw43_arch_lwip_begin();established();
+        require(pcb.receive(pcb.context,&pcb,&burst,ERR_OK)==ERR_OK,"accept coalesced burst exceeding 4 KiB");
+        require(pcb.receive(pcb.context,&pcb,&tail,ERR_OK)==ERR_OK,"accept remaining receive window");
+        require(pcb.receive(pcb.context,&pcb,&packet,ERR_OK)==ERR_MEM,"unread data bounds the advertised window");
+        cyw43_arch_lwip_end();
+        require(receive_credit==0,"keep receive window closed until application drains data");
+        for (std::size_t offset=0; offset<window.size();) {
+            std::array<std::uint8_t,512> part{};
+            require(api->read(api->context,handle,part.data(),part.size(),&count)==CALC_OK &&
+                count==std::min(part.size(),window.size()-offset) &&
+                std::equal(part.begin(),part.begin()+count,window.begin()+offset),"drain window in order");
+            offset+=count;
+            require(receive_credit==offset,"advertise only consumed bytes");
+        }
+        require(api->close(api->context,handle)==CALC_OK,"close bulk download");
         require(api->status(api->context,old,&status)==CALC_ERROR_INVALID_ARGUMENT,"stale handle rejected");
         require(api->open(api->context,&request,&handle)==CALC_OK,"link-loss stream");
         cyw43_arch_lwip_begin();established();cyw43_arch_lwip_end();ready=false;

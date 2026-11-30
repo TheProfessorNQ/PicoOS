@@ -2,7 +2,7 @@
 
 ## On the Calc
 
-The App Store ships in **standard Pico 2 W Preview 3**. An earlier OTA-capable Calc can install it through **Settings → Update Status → F1 → F2 (Preview)**. Press Enter to check, review the offered build, then Enter to download. Return to Update Status and confirm installation. For an older UF2 without the network updater, use the [initial setup instructions](RECOVERY_AND_UPDATE.md).
+The App Store is included in the [starter SD apps](DEVELOPER_HANDOFF.md) for the standard Pico 2 W. On an existing card, you can copy just `apps/app-store.capp` if the store is missing. Preview 12 downloads firmware through **F5 → System Update**. Install or update individual apps from the App Store. For the one-time bootstrap upgrade from an earlier preview, see [Recovery and Update](RECOVERY_AND_UPDATE.md).
 
 Open **App Store** from the launcher with a working network route, a set clock and a writable SD card. F1 refreshes the catalog. F2 cycles through All, Updates and New. Highlight a title and press Enter for its installed version, offered version and size. Press Enter on that screen to install or update. Escape cancels a download or returns to the list. Exit to the launcher to use the installed app.
 

@@ -1,5 +1,11 @@
 # Firmware readiness — current assessment
 
+2026-11-30 � Standard Pico 2 W sequence 12 is a local firmware-only candidate. The signed OTA is 1,314,528 bytes with zero app bytes. Device adoption requires a one-time Pico BOOTSEL update because the earlier protected bootstrap rejects empty app payloads. The legacy public channel remains on 11. Next is device acceptance of the new bootstrap and firmware-only OTA before Stable promotion.
+
+2026-11-30 � Standard Pico 2 W Preview 11 includes resident Settings downloads of PicoOS and controller firmware. Host checks exercise the pinned TLS implementation with public downloads and bounded memory. Physical acceptance is a Settings update check with the former downloader absent, followed by confirmation of a newer signed update when available.
+
+2026-11-30 — Standard Pico 2 W Preview 10 integrates OS and controller update confirmation into Settings. The real helper ran both signed download paths on the host, and signed installation/recovery checks passed. Physical acceptance of the integrated confirmation screen remains pending before Stable promotion.
+
 2026-11-27 — Standard Pico 2 W Preview 6. Host tests cover resource cache hits, cross-block corruption, package changes, single-pass unchanged app checks on FAT32 and the protected loader boot path. Use the Preview 6 bootstrap for the pending grouped physical OTA check. Stable promotion remains pending.
 
 2026-11-26 — Standard Pico 2 W Preview 5 and CPI2.0 CKS32F103RBT6 controller candidate `53540114`. Cross-builds and signed-release FatFs tests pass for fresh download, exact queued bytes, incorrect target, altered image, factory controller, replay and pending-package preservation. Physical acceptance remains pending for one network-staged controller installation, build readback and keyboard check. The proven PU/1 resident is identical to the previous hardware-tested resident. Stable promotion remains pending.

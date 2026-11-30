@@ -9,7 +9,6 @@
 #include <lwip/pbuf.h>
 #include <lwip/tcp.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -40,8 +39,6 @@ public:
     CalcResult resolve_cancel() override;
 
 private:
-    static constexpr std::size_t receive_capacity = 4'096U;
-
     static CalcResult open_callback(void* context,
                                     const CalcTcpStreamOpenRequest* request,
                                     CalcTcpStreamHandle* handle);
@@ -75,7 +72,6 @@ private:
     void fail_locked(CalcResult result);
     void close_pcb_locked(bool abort);
     void reset_locked();
-    [[nodiscard]] std::size_t receive_free_locked() const;
 
     void* ready_context_{};
     std::unique_ptr<WifiDns> dns_;
@@ -95,9 +91,7 @@ private:
     std::uint32_t timeout_ms_{};
     std::uint64_t bytes_sent_{};
     std::uint64_t bytes_received_{};
-    std::array<std::uint8_t, receive_capacity> receive_{};
-    std::size_t receive_head_{};
-    std::size_t receive_size_{};
+    pbuf* pending_rx_{};
     CalcTcpStreamApi api_{};
 };
 

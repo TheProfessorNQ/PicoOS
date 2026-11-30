@@ -28,7 +28,7 @@ int main(int argc, char **argv) try {
         puts("All publisher and app signatures verified; corrupt signatures rejected.");
         return 0;
     }
-    require(argc == 3, "usage: store-check <fresh test dir> <older System Updater.capp>");
+    require(argc == 3, "usage: store-check <fresh test dir> <older app package>");
     path test = argv[1];
     require(create_directory(test), "use a new test directory");
     auto packages = test / "apps";
@@ -45,8 +45,10 @@ int main(int argc, char **argv) try {
         store.select_filter();
     };
     refresh();
+    const auto older = read_bytes(argv[2]);
+    require(older.size() >= 44 && !memcmp(older.data(), "CAPP", 4), "older .capp required");
     unsigned i = 0;
-    while (i < catalog.count && strcmp(catalog.get(i).name(), "System Updater"))
+    while (i < catalog.count && memcmp(catalog.get(i).data, older.data()+28, 16))
         ++i;
     require(i < catalog.count && catalog.state(i) == State::available, "new listing");
     store.focus = i;
@@ -57,11 +59,11 @@ int main(int argc, char **argv) try {
     download();
     refresh();
     require(catalog.state(i) == State::current, "new package installed");
-    const auto fresh = packages / "System Updater.capp";
+    const auto fresh = packages / (std::string(catalog.get(i).name()) + ".capp");
     require(is_regular_file(fresh), "display name used on disk");
     auto data = read_bytes(fresh);
     require(data.size() == catalog.get(i).size(), "download size");
-    auto moved = packages / "Mine" / "Personal updater.capp";
+    auto moved = packages / "Mine" / "Personal app.capp";
     create_directory(moved.parent_path());
     rename(fresh, moved);
     copy_file(argv[2], moved, copy_options::overwrite_existing);

@@ -4,8 +4,7 @@
 #include <hardware/regs/addressmap.h>
 #include <hardware/watchdog.h>
 namespace picoos::ota {
-// Files are downloaded in the updater app's ordinary private file namespace.
-constexpr char candidate[] = "0:/data/f341a4518fc84176ae0af883f170cc1a/ready.pup";
+constexpr char candidate[] = "0:/picoos/updates/ready.pup";
 constexpr char pending[] = "0:/picoos/armed.pup";
 uint32_t installed_sequence() {
     Image current{};

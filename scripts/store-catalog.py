@@ -119,6 +119,10 @@ def run(args):
         immutable(feed/"packages"/(desc[16:48].hex()+".capp"),data)
         records[app_id]=desc+bytes([idx])+sig
     if args.action=="prepare":return
+    write_catalog(feed, publishers, records)
+
+
+def write_catalog(feed, publishers, records):
     if not 1<=len(records)<=128:raise ValueError("Catalog capacity exceeded")
     ordered=sorted(records.values(),key=lambda d:(d[53:86].lower(),d[:16]))
     data=MAGIC+struct.pack("<HH",len(records),len(publishers))+b"".join(publishers)+b"".join(ordered)
@@ -157,6 +161,13 @@ if __name__=="__main__":
     import sys
     if len(sys.argv) == 3 and sys.argv[1] == "check-bundle":
         check_bundle(Path(sys.argv[2]))
+        sys.exit(0)
+    if len(sys.argv) == 4 and sys.argv[1] == "retire":
+        from uuid import UUID
+        feed = Path(sys.argv[2]) / "store"
+        pubs, records = load(feed)
+        records.pop(UUID(sys.argv[3]).bytes)
+        write_catalog(feed, pubs, records)
         sys.exit(0)
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("action",choices=["prepare","assemble"])

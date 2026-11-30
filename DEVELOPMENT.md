@@ -1,5 +1,8 @@
 # Developer Setup
 
+For the standard Pico 2 W, the [developer handoff](docs/DEVELOPER_HANDOFF.md)
+lists the matching firmware, controller, SD apps and portable Windows simulator.
+
 For developer enrollment and independent app releases, see the [App Store publishing guide](docs/APP_STORE.md).
 
 2026-11-24 `scripts/test-smb-session.ps1` extracts and compiles the production

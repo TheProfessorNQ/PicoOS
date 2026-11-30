@@ -1,6 +1,7 @@
 #pragma once
 #include "pbuf.h"
 using err_t=int;
+constexpr unsigned TCP_WND = 4 * 1460;
 constexpr err_t ERR_OK=0,ERR_MEM=-1,ERR_ABRT=-13,ERR_RTE=-4;
 constexpr int IPADDR_TYPE_V4=0,TCP_WRITE_FLAG_COPY=1;
 struct ip4_addr_t { std::uint32_t addr{}; };

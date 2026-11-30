@@ -17,7 +17,7 @@ bool install(FIL &update_file, const Header &header, const Image &next, uint32_t
     }
     if (sha.finish() != next.digest)
         return false;
-    if (!apps::authenticate_archive(update_file, next, scratch) || !apps::install(update_file,scratch,true))
+    if (next.app_bytes && (!apps::authenticate_archive(update_file, next, scratch) || !apps::install(update_file,scratch,true)))
         return false;
     std::memset(scratch, 0xff, sizeof(scratch));
     std::memcpy(scratch, header.data(), header.size());
@@ -30,7 +30,7 @@ bool install(FIL &update_file, const Header &header, const Image &next, uint32_t
             return false;
     }
     if (calc::capp::sha256({flash + os_offset, next.bytes}) != next.digest ||
-        !apps::install(update_file, scratch,false))
+        (next.app_bytes && !apps::install(update_file, scratch,false)))
         return false;
     std::memset(scratch, 0xff, sizeof(scratch));
     std::memcpy(scratch, header.data(), header.size());

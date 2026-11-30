@@ -17,6 +17,9 @@ typedef struct PicoOsAppCall {
     const CalcLaunchInfo* launch_info;
 } PicoOsAppCall;
 
+CalcResult picoos_run_with_stack(const char* task_name, uint32_t bottom, uint32_t top,
+                                 CalcResult (*run)(void*), void* context);
+
 CalcResult picoos_call_with_stack(const PicoOsAppCall* call);
 
 #ifdef __cplusplus

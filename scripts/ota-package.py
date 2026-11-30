@@ -84,15 +84,7 @@ def third_party_notices(root):
     notices.append(fat)
     return '\n\n'.join(notices)+'\n'
 
-def verify_distribution(directory, updater):
-    raw=(directory/'stable.pup').read_bytes()
-    if raw[:8]!=b'PC2WOTA2' or len(raw)<152:
-        raise ValueError('invalid release envelope')
-    length=struct.unpack_from('<I',raw,12)[0]
-    os_image=raw[152:152+length]
-    apps=raw[152+length:]
-    if hashlib.sha256(os_image).digest()!=raw[20:52] or hashlib.sha256(apps).digest()!=raw[56:88]:
-        raise ValueError('invalid signed payload hashes')
+def verify_app_zip(directory, apps):
     count=struct.unpack_from('<H',apps)[0]
     at=2
     paths=set()
@@ -109,11 +101,25 @@ def verify_distribution(directory, updater):
             if path in paths or data[:4]!=b'CAPP' or hashlib.sha256(data).digest()!=digest or z.read(path)!=data:
                 raise ValueError('SD package differs from release')
             paths.add(path)
-            if slug=='system-updater' and updater.read_bytes()!=data:
-                raise ValueError('standalone updater does not match release')
             at+=size
-        if at!=len(apps) or paths!=set(z.namelist()) or count!=len(z.namelist()) or 'apps/system-updater.capp' not in paths:
+        if at!=len(apps) or paths!=set(z.namelist()) or count!=len(z.namelist()) or 'apps/system-updater.capp' in paths:
             raise ValueError('unexpected SD content')
+    return count
+
+def verify_distribution(directory):
+    raw=(directory/'stable.pup').read_bytes()
+    if raw[:8]!=b'PC2WOTA2' or len(raw)<152:
+        raise ValueError('invalid release envelope')
+    length=struct.unpack_from('<I',raw,12)[0]
+    os_image=raw[152:152+length]
+    apps=raw[152+length:]
+    if hashlib.sha256(os_image).digest()!=raw[20:52] or hashlib.sha256(apps).digest()!=raw[56:88]:
+        raise ValueError('invalid signed payload hashes')
+    if len(apps) != struct.unpack_from('<I',raw,52)[0] or len(os_image) != length:
+        raise ValueError('release length mismatch')
+    count = verify_app_zip(directory, apps) if apps else 0
+    if not apps and (directory/'sd-apps.zip').exists():
+        raise ValueError('unexpected app bundle for firmware-only release')
     uf2=(directory/'first-install-pico2w.uf2').read_bytes()
     flash={}
     for i in range(0,len(uf2),512):
@@ -139,12 +145,13 @@ def main():
     p.add_argument('directory',type=Path)
     p.add_argument('out',type=Path)
     p.add_argument('sequence',type=int)
+    p.add_argument('--include-apps', action='store_true')
     args=p.parse_args()
     os_image,prefix=read_image(args.directory,'picoos',OS,END)
     recovery,_=read_image(args.directory,'picoos-recovery',0,OS)
     if not 0<args.sequence<2**32: raise ValueError('invalid sequence')
     root=Path(__file__).resolve().parents[1]
-    archive=app_archive(root)
+    archive=app_archive(root) if args.include_apps else b''
     header=b'PC2WOTA2'+struct.pack('<III',args.sequence,len(os_image),OS)+hashlib.sha256(os_image).digest()+struct.pack("<I",len(archive))+hashlib.sha256(archive).digest()
     sp,reset=struct.unpack_from('<II',os_image)
     if sp%8 or not 0x20000000<sp<=0x20082000 or not (reset&1 and BASE+OS<=reset<BASE+OS+len(os_image)):
@@ -161,17 +168,18 @@ def main():
     (args.out/'stable.pup').write_bytes(receipt+os_image+archive)
     # First-install USB boots directly into this sequence. Supply the identical
     # package set separately for provisioning an empty or older SD card.
-    at=2
-    with zipfile.ZipFile(args.out/'sd-apps.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
-        for _ in range(struct.unpack_from('<H',archive)[0]):
-            diagnostic,n,length=struct.unpack_from('<BBI',archive,at)
-            at+=54
-            slug=archive[at:at+n].decode('ascii')
-            at+=n
-            entry=zipfile.ZipInfo('apps/'+('Diagnostics/' if diagnostic else '')+slug+'.capp')
-            entry.compress_type=zipfile.ZIP_DEFLATED
-            z.writestr(entry,archive[at:at+length])
-            at+=length
+    if archive:
+        at=2
+        with zipfile.ZipFile(args.out/'sd-apps.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+            for _ in range(struct.unpack_from('<H',archive)[0]):
+                diagnostic,n,length=struct.unpack_from('<BBI',archive,at)
+                at+=54
+                slug=archive[at:at+n].decode('ascii')
+                at+=n
+                entry=zipfile.ZipInfo('apps/'+('Diagnostics/' if diagnostic else '')+slug+'.capp')
+                entry.compress_type=zipfile.ZIP_DEFLATED
+                z.writestr(entry,archive[at:at+length])
+                at+=length
     (args.out/'THIRD-PARTY-NOTICES.txt').write_bytes(third_party_notices(root).encode('utf-8'))
     chunks=[]
     for offset,data in ((0,recovery),(OS,os_image),(RECEIPT,receipt.ljust(12288,b"\xff"))):
@@ -184,7 +192,7 @@ def main():
                     bytes(220)+struct.pack('<I',TAIL))
 if __name__=='__main__':
     import sys
-    if len(sys.argv)==4 and sys.argv[1]=='verify':
-        verify_distribution(Path(sys.argv[2]),Path(sys.argv[3]))
+    if len(sys.argv)==3 and sys.argv[1]=='verify':
+        verify_distribution(Path(sys.argv[2]))
     else:
         main()

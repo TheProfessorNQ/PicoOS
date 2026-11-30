@@ -1,14 +1,16 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PackageDirectory,
-      [Parameter(Mandatory)][string]$UpdaterApp,
       [switch]$Promote,
-      [string]$ReleaseNotes='Standard Pico 2 W. First installation uses the bootstrap UF2 and System Updater app. Hardware acceptance is required before stable promotion.')
+      [string]$ReleaseNotes='Standard Pico 2 W. First installation uses the bootstrap UF2. Hardware acceptance is required before stable promotion.')
 $ErrorActionPreference='Stop'
 $python=Join-Path (Split-Path $PSScriptRoot -Parent) '.deps/python-build/python.exe'
-& $python (Join-Path $PSScriptRoot 'ota-package.py') verify $PackageDirectory $UpdaterApp
+& $python (Join-Path $PSScriptRoot 'ota-package.py') verify $PackageDirectory
 if($LASTEXITCODE){throw 'Public release artifacts do not match'}
-& $python (Join-Path $PSScriptRoot 'store-catalog.py') check-bundle (Join-Path $PackageDirectory 'sd-apps.zip')
-if($LASTEXITCODE){throw 'The proposed OS bundle conflicts with the App Store or its catalog is unavailable'}
+$appZip = Join-Path $PackageDirectory 'sd-apps.zip'
+if(Test-Path -LiteralPath $appZip){
+    & $python (Join-Path $PSScriptRoot 'store-catalog.py') check-bundle (Join-Path $PackageDirectory 'sd-apps.zip')
+    if($LASTEXITCODE){throw 'The proposed OS bundle conflicts with the App Store or its catalog is unavailable'}
+}
 $slug='TheProfessorNQ/PicoOS-Releases'
 $url="https://api.github.com/repos/$slug"
 $credential=("protocol=https`nhost=github.com`npath=TheProfessorNQ/PicoOS.git`n`n" | git credential fill) -join "`n" | ConvertFrom-StringData
@@ -18,7 +20,6 @@ $repo=Invoke-RestMethod $url -Headers $headers
 if($repo.private -or $repo.full_name -ne $slug -or $repo.default_branch -ne 'main'){throw 'Unexpected release repository'}
 $package=(Resolve-Path (Join-Path $PackageDirectory 'stable.pup')).Path
 $initial=(Resolve-Path (Join-Path $PackageDirectory 'first-install-pico2w.uf2')).Path
-$app=(Resolve-Path $UpdaterApp).Path
 $data=[IO.File]::ReadAllBytes($package)
 if($data.Length -lt 152 -or [Text.Encoding]::ASCII.GetString($data,0,8) -cne 'PC2WOTA2'){throw 'Invalid update'}
 $sequence=[BitConverter]::ToUInt32($data,8)
@@ -58,7 +59,9 @@ $release=Invoke-RestMethod "$url/releases/tags/$tag" -Headers $headers -SkipHttp
 if($status -eq 404){
     $release=Invoke-RestMethod "$url/releases" -Headers $headers -Method Post -ContentType application/json -Body (@{tag_name=$tag;name="PicoOS build $sequence";prerelease=$true;body=$ReleaseNotes}|ConvertTo-Json)
 }elseif($status -ne 200){throw "Cannot read release (HTTP $status)"}
-foreach($asset in @(@($initial,'first-install-pico2w.uf2'),@($app,'system-updater.capp'),@($package,'picoos.pup'),@((Join-Path $PackageDirectory 'sd-apps.zip'),'sd-apps.zip'),@((Join-Path $PackageDirectory 'THIRD-PARTY-NOTICES.txt'),'THIRD-PARTY-NOTICES.txt'))){
+$assets = @(@($initial,'first-install-pico2w.uf2'), @($package,'picoos.pup'), @((Join-Path $PackageDirectory 'THIRD-PARTY-NOTICES.txt'),'THIRD-PARTY-NOTICES.txt'))
+if(Test-Path -LiteralPath $appZip){$assets += ,@($appZip,'sd-apps.zip')}
+foreach($asset in $assets){
     $path,$name=$asset
     $existing=@($release.assets|Where-Object name -eq $name)
     if($existing.Count){
@@ -68,9 +71,9 @@ foreach($asset in @(@($initial,'first-install-pico2w.uf2'),@($app,'system-update
     Invoke-RestMethod ("https://uploads.github.com/repos/$slug/releases/"+$release.id+"/assets?name=$name") -Headers $headers -Method Post -InFile $path -ContentType 'application/octet-stream' | Out-Null
 }
 Put-File "images/$sequence.pup" $data $false
-if(!$Promote){Put-File 'preview.info' ([byte[]]$data[0..151]) $true}
+if(!$Promote){Put-File 'firmware/preview.info' ([byte[]]$data[0..151]) $true}
 if($Promote){
-    Put-File 'stable.info' ([byte[]]$data[0..151]) $true
+    Put-File 'firmware/stable.info' ([byte[]]$data[0..151]) $true
     Invoke-RestMethod "$url/releases/$($release.id)" -Headers $headers -Method Patch -ContentType application/json -Body '{"prerelease":false}' | Out-Null
 }
 Write-Output $release.html_url

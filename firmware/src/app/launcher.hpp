@@ -33,7 +33,7 @@ namespace calc::app {
 class WifiPrinterDiscovery;
 class SmbClient;
 
-enum class LauncherAction { none, redraw, launch_requested, settings_changed, shutdown_requested };
+enum class LauncherAction { none, redraw, check_update, launch_requested, settings_changed, shutdown_requested };
 enum class LauncherSection { all, favorites, recent };
 
 class Launcher final {
@@ -75,7 +75,9 @@ public:
     }
     void draw(const char* status = nullptr);
 #ifdef PICOOS_OTA
-    void finish_update_launch();
+    void finish_update(bool downloaded, const char* error);
+    bool controller_target() const { return controller_target_; }
+    bool preview_channel() const { return preview_channel_; }
     void set_updatable_controller(uint32_t build) { controller_build_ = build; }
 #endif
     void set_bluetooth_host(void* context,bool (*pair)(void*),void (*cancel)(void*)){
@@ -224,7 +226,7 @@ private:
     identity::Audit identity_audit_{};
 #ifdef PICOOS_OTA
     void refresh_update();
-    bool update_launch_{}, controller_target_{};
+    bool controller_target_{}, preview_channel_{};
     uint32_t controller_build_{};
     uint32_t staged_sequence_{};
     bool staged_ready_{}, staged_confirm_{};

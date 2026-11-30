@@ -27,7 +27,7 @@ inline uint32_t le32(const uint8_t *p) {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
 }
 inline bool authenticate(const Header &header, Image &image) {
-    if (std::memcmp(header.data(), "PC2WOTA2", 8) != 0 || le32(&header[52]) < 100 ||
+    if (std::memcmp(header.data(), "PC2WOTA2", 8) != 0 || (le32(&header[52]) != 0 && le32(&header[52]) < 100) ||
         le32(&header[52]) > 64u * 1024u * 1024u || le32(&header[16]) != os_offset || !le32(&header[8]) ||
         (le32(&header[12]) & 3) != 0 || le32(&header[12]) < 4096 ||
         le32(&header[12]) > os_limit - os_offset)
@@ -35,6 +35,10 @@ inline bool authenticate(const Header &header, Image &image) {
     const auto hash = calc::capp::sha256(std::span(header).first(signed_bytes));
     if (!uECC_verify(public_key.data(), hash.data(), &header[signed_bytes]))
         return false;
+    if (!le32(&header[52])) {
+        const auto empty = calc::capp::sha256({});
+        if (std::memcmp(empty.data(), &header[56], empty.size())) return false;
+    }
     image.app_bytes = le32(&header[52]);
     std::copy_n(header.begin() + 56, image.app_digest.size(), image.app_digest.begin());
     image.sequence = le32(&header[8]);

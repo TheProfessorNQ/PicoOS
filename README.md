@@ -24,10 +24,9 @@ each session with [AGENTS.md](AGENTS.md). To bring a clean local `main`
 up to date, run `git pull --ff-only`. Use a topic branch for app development
 so work in progress can be reviewed and merged independently.
 
-The [releases page](https://github.com/TheProfessorNQ/PicoOS/releases)
-is where to get the matching Windows simulator, firmware and SD app collection
-as a developer kit. Its **START HERE.md** covers setup and links to the keyboard
-controller installation and USB device-operation guides.
+For the current standard-board setup, follow the [developer handoff](docs/DEVELOPER_HANDOFF.md).
+It links to the private Preview 12 downloads, covers updating an existing Calc,
+and gives the commands to build an app, transfer it and capture its screen.
 
 Start with
 [`PROJECT_TRACKER.md`](PROJECT_TRACKER.md) for current status, decisions, and the

@@ -19,6 +19,7 @@ class UsbFileStore;
 class Files final {
 public:
     Files();
+    CalcResult begin_system_update();
     void set_store_backend(UsbFileStore& backend);
 
     [[nodiscard]] CalcResult begin(const std::uint8_t* application_id);

@@ -202,6 +202,10 @@ bool decode_icon(const std::span<const std::uint8_t> section, AppSummary& summar
     return true;
 }
 
+// Old SD cards can retain the former update app at any user-selected path.
+// The installed system replaces it by identity without touching user files.
+constexpr identity::ApplicationId retired_updater{0xf3,0x41,0xa4,0x51,0x8f,0xc8,0x41,0x76,
+                                                 0xae,0x0a,0xf8,0x83,0xf1,0x70,0xcc,0x1a};
 bool discover_package(const char* path, AppSummary& summary) {
     FIL file{};
     if (f_open(&file, path, FA_READ) != FR_OK) {
@@ -282,7 +286,7 @@ __declspec(noinline)
 void audit_package(const char* path, identity::Audit& audit,
                                      SavedScan* saved) {
     AppSummary summary{};
-    if (!discover_package(path, summary)) return;
+    if (!discover_package(path, summary) || summary.application_id == retired_updater) return;
     static_cast<void>(audit.observe(summary.application_id));
     if (saved != nullptr) {
         for(auto& item:saved->store){
@@ -374,7 +378,7 @@ int compare_key(const CatalogKey& a, const CatalogKey& b) {
 
 bool Catalog::inspect(const char* path, AppSummary& app) const {
     app = {};
-    return available_ && path != nullptr && discover_package(path, app);
+    return available_ && path != nullptr && discover_package(path, app) && app.application_id != retired_updater;
 }
 
 CatalogPage Catalog::scan_page(const char* directory_path, const char* search,
@@ -438,6 +442,7 @@ CatalogPage Catalog::scan_page(const char* directory_path, const char* search,
         } else {
             AppSummary app{};
             if (!discover_package(key.path.data(),app)) app=invalid_summary(key.path.data(),entry.fname);
+            if (app.application_id == retired_updater) continue;
             std::copy(app.display_name.begin(),app.display_name.end(),key.name.begin());
         }
         consider(key);
@@ -509,6 +514,7 @@ DirectorySummary Catalog::scan_directory(const char* directory_path,
 
         AppSummary summary{};
         if (discover_package(path.data(), summary)) {
+            if (summary.application_id == retired_updater) continue;
             apps[result.app_count] = summary;
         } else {
             std::printf("Skipping invalid package metadata: %s\n", path.data());

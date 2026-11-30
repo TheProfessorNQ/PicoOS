@@ -1,4 +1,4 @@
-#include "../../common/releases/github.hpp"
+#include "ota/github.hpp"
 #include "catalog.hpp"
 namespace {
 using namespace app_store;

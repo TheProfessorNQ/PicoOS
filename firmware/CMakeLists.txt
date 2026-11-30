@@ -644,6 +644,15 @@ if(PICOOS_OTA)
     target_compile_definitions(picoos PRIVATE PICOOS_OTA=1 ENABLE_MICRO_ECC_ECDSA ENABLE_MICO_ECC_ECDSA)
     target_sources(picoos PRIVATE "${ecc_dir}/uECC.c" src/ota/staged.cpp src/ota/controller_staged.cpp)
     target_include_directories(picoos PRIVATE "${ecc_dir}")
+    include(../cmake/ResidentUpdateTls.cmake)
+    picoos_resident_tls(picoos "${PICO_SDK_PATH}")
+    target_sources(picoos PRIVATE src/ota/settings_download.cpp src/ota/resident_download.cpp)
+    # Keep time-critical HAL, flash and radio implementations at their usual
+    # optimization level. Compact the foreground UI and model code for OTA.
+    set(settings_sources ${PICOOS_FIRMWARE_SOURCES})
+    list(FILTER settings_sources INCLUDE REGEX "^(src/app/|[.][.]/sdk/src/).*\\.cpp$")
+    list(FILTER settings_sources EXCLUDE REGEX "/(flash_store|w5500_backend|wifi_tcp_stream|usb_file_store|accessory_spi|serial_psram)\\.cpp$")
+    set_property(SOURCE ${settings_sources} src/ota/settings_download.cpp src/ota/resident_download.cpp APPEND PROPERTY COMPILE_OPTIONS -Os)
     # Recovery uses the same UTF-8 app names as the resident launcher.
     set(recovery_fs "${CMAKE_CURRENT_BINARY_DIR}/recovery-fat")
     foreach(file ff.c ff.h ffunicode.c diskio.h)

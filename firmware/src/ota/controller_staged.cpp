@@ -6,8 +6,8 @@
 
 namespace picoos::ota {
 namespace {
-constexpr char staged_controller[]="0:/data/f341a4518fc84176ae0af883f170cc1a/ready.ctl";
-constexpr char temporary[]="0:/data/f341a4518fc84176ae0af883f170cc1a/arm.tmp";
+constexpr char staged_controller[]="0:/picoos/updates/ready.ctl";
+constexpr char temporary[]="0:/picoos/updates/arm.tmp";
 constexpr char queued[]="0:/shared/controller-update.pcu";
 bool read_exact(FIL& f,void* dst,UINT size){UINT n{};return f_read(&f,dst,size,&n)==FR_OK && n==size;}
 Stage check_controller(FIL& file,controller::Descriptor& desc,uint32_t installed){

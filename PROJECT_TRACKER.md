@@ -1,12 +1,18 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-11-27
+Last updated: 2026-11-30
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- 2026-11-30 — [Developer handoff for Preview 12](docs/DEVELOPER_HANDOFF.md) covers the private main branch, the matching standard Pico 2 W firmware and controller, all 31 apps, the Windows emulator and device tools. The shop App Store showed GITHUB TLS CHECK FAILED during the demo. The catalog was available from the PC. Capture the device-side TLS failure on recurrence; offline installation remains available.
+
+- 2026-11-30 — Standard shop Pico 2 W upgraded from signed release 11 to release 12 via the sparse bootstrap UF2. Picotool verified the flash writes. The receipt read back byte-for-byte against the signed release, with zero app bytes. Confirmed normal launcher with SD apps and controller synchronization (53540114). The firmware-only Preview feed serves 12 and the older Preview feed serves 11. Next is the first physical firmware-only OTA installation when a newer candidate exists.
+
+- 2026-11-30 standard Pico 2 W: [Preview 11](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-11) contains the system and controller updater in resident flash. Settings can check and stage on an SD card with no app packages. The distribution contains 31 apps. Last observed shop unit was on release 7 with controller `53540114`; the user reported downloading release 8. Next physical check is the one-time OTA upgrade followed by F5 → System Update → Preview → Check on the device. The separate App Store custom-folder update check remains open.
 
 - [Standard Pico 2 W Preview 6](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-6) caches the most recently verified resource block. Its protected bootstrap indexes installed app paths once, reuses verified matches for one uninterrupted installation and reuses the authenticated installed receipt on an ordinary boot. The resource change arrives over the network; existing units receive the two loader changes from the Preview 6 BOOTSEL UF2. Next is the existing grouped physical acceptance using that UF2.
 
@@ -4213,6 +4219,14 @@ user's prior authorization, within unchanged 1,152 KiB hard journal boundary.
 - [x] Reproducible release build and SD-card bundle.
 - [x] Application developer guide and examples.
 - [ ] First tagged release.
+
+## Future project ideas
+
+### Bluetooth thermocouple hub (recorded 2026-11-28)
+
+Collect temperature and humidity data for CMM reports. Each Bluetooth node has a thermocouple and a configurable measurement location, such as UUT, Ram, Bridge, or Table. One special node also measures ambient temperature and humidity.
+
+The operator starts a session on the PicoCalc and watches live readings labeled by location. Each node tracks its minimum and maximum readings locally until the operator ends the session. The Calc then creates one grouped CSV for the entire session, with the temperature range at each location and the ambient temperature and humidity ranges together. The operator exports that CSV to the appropriate network folder for the CMM report.
 
 ## Near-term work queue
 
@@ -13779,3 +13793,43 @@ Decision: publish controller binaries, corresponding controller source and build
 ### 2026-11-27 — Verified resource and recovery work reuse
 
 Decision: keep one verified 1 KiB payload block for the active resource session, with the original verified read path as a fallback under memory pressure. Recovery temporarily records installed app paths and preflight results in its exclusive mount; every retry reconstructs the plan. It rechecks flash metadata after any installation attempt and verifies the OS bytes before every launch. The RP2350 bootstrap remains USB-installed. The resource test counts zero additional source bytes for the adjacent slice; the FAT32 test counts one read of an interior unchanged-app sector and covers duplicate IDs, same-size corruption after resetting the plan, cold boot, interrupted installation and recovery. The standard Pico 2 W firmware and simulator build passed. Physical timing, first-install and interruption evidence remain pending.
+
+### 2026-11-30 — Shop Calc Preview 6 and controller deployment
+
+Flashed and verified the standard Pico 2 W first-install UF2. The previous Pico flash image and bench logs are in `build/monday-preview6-20261130-072200/`. The user waived the SD backup. The USB file service resumed without another restart. Fifteen selected apps already matched, sixteen were written and read back, and Network Scanner was absent. Staged the 50,212-byte controller PCU via USB, verified its SD hash and restarted the Pico. Its resident installer verified the image, booted the controller and synchronized physical keyboard events at build `53540114`. The boot reported display, keyboard, radio and SD ready with no boot fault or safe mode. App Store launched and established a Wi-Fi TCP connection. The log recorded one controller read error and a subsequent successful synchronization. The on-device network download of controller firmware and a fresh app installation are separate checks.
+
+### 2026-11-30 — Wi-Fi download stall
+
+Physical acceptance: the user confirmed that the fresh Network Scanner installation finished quickly and smoothly over Wi-Fi on the standard shop Calc running build 7.
+
+App Store stopped at 7% and 3% of Network Scanner on the shop Pico 2 W. The shop PC fetched all 212,068 bytes from the same public package URL and matched the catalog digest. A regression against the device Wi-Fi backend showed a valid coalesced receive exceeding the former 4,096-byte ring could never be accepted, even after the app emptied it. The backend now owns lwIP's existing packet chain until read or closed, and grants receive credit as bytes are consumed. The host regression covers ordered reads across packet boundaries, bounded credit and FIN handling. The focused transport, OTA recovery and distribution checks passed. The signed USB image verified and booted on the standard board with no boot fault or safe mode.
+
+### 2026-11-30 — Preview 8 firmware download candidate
+
+Recompiled the standard Pico 2 W OS and signed release sequence 8. The executable and coordinated 32-app payload match local build 7. Host distribution and recovery tests passed. After publication the PC anonymously fetched the exact Preview descriptor and package paths used by System Updater, matched the 152-byte signed descriptor to the package header and verified all 8,115,701 bytes (SHA-256 `f7ee1df2021009256cabe16971c1263c6ab5fecf416e61990d17250a6fd65d81`). Hardware download acceptance is pending.
+
+### 2026-11-30 — Release 9 Update Status
+
+The shop Calc showed installed release 7, no downloaded update, and INCOMPAT from the separate SD bundle report. The main key dispatcher intercepted F1 before Settings received it. Restricted the Diagnostics shortcut to the catalog and Diagnostics, displayed signed release numbers on the OTA page, and replaced the legacy manual-bundle check's hardcoded format ceiling with the SDK constant. The release-info host checks, standard firmware build and signed recovery tests passed. Published Preview 9 and verified the public 8,115,373-byte package against the signed local artifact. The previously cached Preview pointer still returned release 8 on the first check. Physical F1 acceptance awaits installation.
+
+### 2026-11-30 — Integrated System Update for Preview 10
+
+Settings owns target, release channel and installation confirmation. The launcher shortcut opens that same page. The TLS helper runs in app space and returns after staging and verifying the download. The shell independently inspects the selected package, then offers an explicit Enter to arm and restart. Escape retains the download. Standard firmware and app cross-builds passed. The host ran the real helper entry for both OS and controller downloads, verified staged bytes and returned to the shell. Signed release 10 passed the OS and controller recovery checks and the 32-app catalog check. Published helper 0.3.0 and OS Preview 10. The connected Calc was left on its existing build for the OTA test.
+
+### 2026-11-30 — Built-in System Update (standard Pico 2 W Preview 11)
+
+Settings calls a firmware service for authenticated release discovery, signed streaming downloads and explicit installation confirmation. The service borrows the exclusive foreground arena for TLS and its worker stack. System-owned staging is under `/picoos/updates/`. An installed version check avoids downloading an equal or older release. New bundles omit the former app and the launcher hides old copies by ID, including copies in custom folders. Earlier devices can use their existing updater to install 11. The USB bootstrap and signed image fit the existing layout. The build reports 1,379,656 bytes including the bootstrap reservation, and 53,728 bytes of resident libc headroom. Host controller testing checked its public release against the local bytes and exercised the already-current check. Verified the OS signature, corruption rejection, interrupted installation, retry, coordinated installation of 31 apps and controller handoff on host FAT. Signed OS package size is 7,736,673 bytes. Hardware acceptance of the resident service and Stable promotion remain open.
+
+Both the previous downloader and the resident client fetched all 7,736,673 published bytes and matched the signed artifact. A second resident check recognized release 11 as current. The public App Store reference matched the verified 31-app catalog.
+
+### 2026-11-30 — Separate firmware and app delivery
+
+Ordinary releases skip the app build and archive. Coordinated releases explicitly use -IncludeApps. The new bootstrap accepts zero app bytes with the signed empty digest. Host FAT tests with an inaccessible app directory passed for corruption, truncation, interrupted writing, resume and replay, and the existing 31-app coordinated release passed again. Signed sequence 12 locally. No public release or device changes.
+
+### 2026-11-30 — Firmware-only bootstrap installed on the shop Calc
+
+2026-11-30 — Standard shop Pico 2 W upgraded from signed release 11 to release 12 via the sparse bootstrap UF2. Picotool verified the flash writes. The receipt read back byte-for-byte against the signed release, with zero app bytes. Confirmed normal launcher with SD apps and controller synchronization (53540114). The firmware-only Preview feed serves 12 and the older Preview feed serves 11. Next is the first physical firmware-only OTA installation when a newer candidate exists. The anonymous download matched all 1,314,528 signed bytes. Stable promotion remains pending.
+
+### 2026-11-30 — Private developer handoff for Phil
+
+Consolidated the preview source history and Windows setup, controller installation, app transfer and remote UI instructions. Compared all 31 starter SD packages byte-for-byte against the standard-board app builds. This distribution uses the signed Preview 12 bootstrap, the Preview 11 starter apps with identical bytes, and controller build 53540114. No new hardware acceptance is claimed.

@@ -2,7 +2,7 @@
 
 ## Public controller preview 53540114
 
-PicoOS Preview 5 and System Updater 0.2.0 can fetch a signed controller release from the public [controller feed](https://github.com/TheProfessorNQ/PicoOS-Releases/tree/main/controllers). In the downloader F3 selects Controller and F2 selects Preview. Enter checks, then Enter downloads. Back in Update Status, F2 selects the controller; confirm the displayed build to queue it for the boot-time installer. A download alone does not initiate a write. [ROM and SD instructions](CONTROLLER-PUBLIC-INSTALL.md).
+On Preview 11 or newer the downloader is built into the OS. Open F5 → System Update, choose Controller with F3 and select the release channel with F2. Press Enter to check the [controller feed](https://github.com/TheProfessorNQ/PicoOS-Releases/tree/main/controllers), then Enter to download. After verification, confirm the displayed build to restart and install, or press Escape to keep it for later. For earlier firmware and wired recovery see the [ROM and SD instructions](CONTROLLER-PUBLIC-INSTALL.md).
 
 The preview pointer is a 112-byte `PCCTRL01` record signed by the PicoOS release authority over its build ID, PCU length and SHA-256. PicoOS checks controller capability, build ordering, target, layout and file size before queuing, and rehashes the complete PCU into a private temporary file before renaming it into the existing recovery path. The PU/1 receiver and its interrupted-write recovery protocol are unchanged. Every published build has its own directory and includes the matching ROM image, corresponding controller source and checksums. Stable promotion requires on-device acceptance.
 

@@ -1,6 +1,7 @@
 #include "app/update_status.hpp"
 
 #include <calc/api.h>
+#include <calc/capp_format.h>
 
 #include <array>
 #include <cstddef>
@@ -50,7 +51,7 @@ Report load(const bool storage_ready) {
     }
     constexpr release::Version supported_abi{CALC_ABI_VERSION_MAJOR,
                                               CALC_ABI_VERSION_MINOR, 0U};
-    constexpr release::Version supported_package{0U, 3U, 0U};
+    constexpr release::Version supported_package{0U, CALC_CAPP_RESOURCE_FORMAT, 0U};
     report.compatibility = release::evaluate(report.installed, supported_abi,
                                              supported_package, report.bundle);
     report.source = SourceState::ready;

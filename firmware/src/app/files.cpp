@@ -122,6 +122,21 @@ network_transfer::Endpoint Files::exchange_endpoint() {
             exchange_rename, exchange_remove};
 }
 
+CalcResult Files::begin_system_update() {
+    const auto closed = end();
+    if (closed != CALC_OK) return closed;
+    constexpr char path[] = "0:/picoos/updates";
+    for (const char* directory : {"0:/picoos", path}) {
+        const auto rc = f_mkdir(directory);
+        if (rc != FR_OK && rc != FR_EXIST) return result(rc);
+    }
+    std::memcpy(root_.data(), path, sizeof(path));
+    root_length_ = sizeof(path)-1;
+    api_.files.struct_size = sizeof(CalcFilesApi);
+    active_ = true;
+    return CALC_OK;
+}
+
 CalcResult Files::begin(const std::uint8_t* application_id) {
     const auto closed = end();
     if (closed != CALC_OK) return closed;

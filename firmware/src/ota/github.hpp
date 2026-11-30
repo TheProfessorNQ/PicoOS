@@ -123,7 +123,10 @@ struct Session {
         if (state.state != CALC_TCP_STREAM_CONNECTED)
             return "CONNECTION TIMED OUT";
         calc::lab::configure_mbedtls_entropy(api.secure_random);
-        if (psa_crypto_init() != PSA_SUCCESS ||
+        if (
+#if defined(MBEDTLS_PSA_CRYPTO_C)
+            psa_crypto_init() != PSA_SUCCESS ||
+#endif
             mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &entropy, nullptr, 0) ||
             mbedtls_x509_crt_parse(&ca, reinterpret_cast<const unsigned char *>(github_ca),
                                    sizeof(github_ca)) ||

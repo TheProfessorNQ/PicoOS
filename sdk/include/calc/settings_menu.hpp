@@ -28,7 +28,7 @@ inline constexpr std::array<Row,17> rows{{
     {Item::date_time,"DATE AND TIME",3},
     {Item::utc_offset,"UTC OFFSET",3},
     {Item::accessory_mode,"ACCESSORY MODE",4},
-    {Item::update_status,"UPDATE STATUS",4},
+    {Item::update_status,"SYSTEM UPDATE",4},
     {Item::clear_recents,"CLEAR RECENTS",4},
     {Item::shutdown,"SHUT DOWN",4},
 }};

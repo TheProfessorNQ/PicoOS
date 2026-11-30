@@ -84,9 +84,9 @@ int main(int argc, char **argv) try {
         check(envelope.size()==112 && raw.size()>40,"read controller release");
         const auto build=le32(envelope.data()+8);
         envelope.insert(envelope.end(),raw.begin(),raw.end());
-        const char* staged="0:/data/f341a4518fc84176ae0af883f170cc1a/ready.ctl";
+        const char* staged="0:/picoos/updates/ready.ctl";
         const char* queue="0:/shared/controller-update.pcu";
-        check(f_mkdir("0:/data")==FR_OK && f_mkdir("0:/data/f341a4518fc84176ae0af883f170cc1a")==FR_OK,"private staging folder");
+        check(f_mkdir("0:/picoos/updates")==FR_OK,"system staging folder");
         auto save=[&](){write_file(staged,envelope.data(),unsigned(envelope.size()));};
         uint32_t shown{};
         check(inspect_controller(build-1,shown)==Stage::missing,"empty controller stage");
@@ -110,6 +110,48 @@ int main(int argc, char **argv) try {
             f_read(&q,received.data(),UINT(received.size()),&actual)==FR_OK && actual==raw.size() &&
             f_close(&q)==FR_OK && received==raw,"byte-exact boot package");
         puts("Controller signature, target, factory/upgrade/replay policy, corruption and boot handoff verified.");
+    }
+    if (!image.app_bytes) {
+        check(bytes.size() == header.size() + image.bytes, "no app bytes in firmware-only update");
+        // Make /apps an ordinary file. Any app inventory or install pass would fail.
+        check(f_rename("0:/apps", "0:/original-apps") == FR_OK, "move app directory");
+        write_file("0:/apps", header.data(), header.size());
+        auto boot = [&](bool interrupt, unsigned& writes) {
+            FIL file{};
+            check(f_open(&file, "0:/picoos/armed.pup", FA_READ) == FR_OK, "open firmware update");
+            Image installed{};
+            auto program = [&](uint32_t offset) {
+                ++writes;
+                if (interrupt && offset == os_offset + sizeof(scratch)) {
+                    memcpy(flash.data() + offset, scratch, 64);
+                    return false;
+                }
+                memcpy(flash.data() + offset, scratch, sizeof(scratch));
+                return true;
+            };
+            const bool ok = select_boot_image(&file, flash.data(), scratch, program, installed);
+            check(f_close(&file) == FR_OK, "close firmware update");
+            return ok && installed.sequence == image.sequence;
+        };
+        unsigned writes{};
+        bytes.back() ^= 1;
+        write_file("0:/picoos/armed.pup", bytes.data(), unsigned(bytes.size()));
+        check(!boot(false,writes) && !writes, "reject corrupt firmware before writing");
+        bytes.back() ^= 1;
+        write_file("0:/picoos/armed.pup", bytes.data(), unsigned(bytes.size()) - 1);
+        check(!boot(false,writes) && !writes, "reject truncated firmware before writing");
+        write_file("0:/picoos/armed.pup", bytes.data(), unsigned(bytes.size()));
+        check(!boot(true,writes) && writes, "interrupt firmware-only update");
+        check(boot(false,writes), "recover without scanning or installing apps");
+        writes = 0;
+        check(boot(false,writes) && !writes, "boot current firmware without reinstalling");
+        FIL marker{};
+        Header contents{};
+        check(f_open(&marker,"0:/apps",FA_READ)==FR_OK && f_size(&marker)==header.size() &&
+              apps::read(marker,contents.data(),contents.size()) && contents==header && f_close(&marker)==FR_OK,
+              "app storage untouched");
+        puts("Firmware-only signature, corruption, truncation, interrupted write, resume and replay passed with no app directory.");
+        return 0;
     }
     const auto index = header.size() + image.bytes + 2;
     const uint8_t *first = bytes.data() + index;
