@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -102,6 +103,13 @@ int main() {
             "repeated requests from one unaddressed device occupy one row without an invented service");
     require(inventory.observe_device({},second,3,device_index)==CALC_OK && inventory.count()==2,
             "two devices without an IP are distinct");
+    auto named=std::vector<std::uint8_t>(packet.begin(),packet.end()-1);
+    named.insert(named.end(),{12,4,'S','H','O','P',255});
+    require(inventory.observe_boot_request(named,68,3,device_index)==CALC_OK &&
+            inventory.device(device_index)->hostname_text()=="SHOP","learn DHCP hostname before IPv4");
+    named[named.size()-2]=1;
+    require(inventory.observe_boot_request(named,68,3,device_index)==CALC_OK &&
+            inventory.device(device_index)->hostname_text()=="SHOP","ignore malformed hostname without losing device");
     require(inventory.observe(raw,device_index,service_index)==CALC_OK && inventory.count()==3 &&
             inventory.observe_device(raw.address,keyence,4,device_index)==CALC_OK &&
             inventory.count()==2 && inventory.device(device_index)->mac==keyence &&

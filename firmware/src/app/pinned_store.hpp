@@ -25,6 +25,7 @@ struct PinnedRecord {
     std::array<std::uint8_t, CALC_CAPP_APPLICATION_ID_SIZE> application_id{};
     capp::Sha256Digest package_digest{};
     capp::Sha256Digest payload_digest{};
+    capp::PinLaunchTag launch_tag{};
 };
 
 struct PinnedInstallRequest {
@@ -35,6 +36,7 @@ struct PinnedInstallRequest {
     std::uint32_t entry_offset{};
     std::uint32_t abi_version{};
     CacheSource relocated_source{};
+    capp::PinLaunchTag launch_tag{};
 };
 
 enum class PinnedSlotState {
@@ -87,6 +89,17 @@ struct PinnedInstallPlan {
 [[nodiscard]] PinnedInstallPlan plan_pinned_install(CacheStorage storage,
                                                     std::uint32_t slot,
                                                     std::uint32_t payload_size);
+struct LaunchPin {
+    CacheStorage storage;
+    std::uint32_t abi;
+    PinnedRecord record{};
+    bool candidate{}, matched{};
+    static bool lookup(void* context, capp::PackageSource source, const capp::ValidatedPackage& package,
+                       capp::Sha256Digest& executable);
+};
+[[nodiscard]] bool pinned_source_matches(CacheSource source,const PinnedRecord& pin);
+[[nodiscard]] bool refresh_pin_tag(CacheStorage storage,const PinnedRecord& pin,
+                                   const capp::PinLaunchTag& tag);
 [[nodiscard]] PinnedStoreResult install_pinned(CacheStorage storage,
                                                const PinnedInstallRequest& request);
 [[nodiscard]] PinnedStoreResult remove_pin(CacheStorage storage, std::uint32_t slot);

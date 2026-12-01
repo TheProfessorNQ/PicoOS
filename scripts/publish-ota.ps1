@@ -9,7 +9,7 @@ if($LASTEXITCODE){throw 'Public release artifacts do not match'}
 $appZip = Join-Path $PackageDirectory 'sd-apps.zip'
 if(Test-Path -LiteralPath $appZip){
     & $python (Join-Path $PSScriptRoot 'store-catalog.py') check-bundle (Join-Path $PackageDirectory 'sd-apps.zip')
-    if($LASTEXITCODE){throw 'The proposed OS bundle conflicts with the App Store or its catalog is unavailable'}
+    if($LASTEXITCODE){throw 'The proposed OS bundle conflicts with the App Repo or its catalog is unavailable'}
 }
 $slug='TheProfessorNQ/PicoOS-Releases'
 $url="https://api.github.com/repos/$slug"

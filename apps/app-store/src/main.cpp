@@ -58,7 +58,7 @@ struct Store {
     void list() {
         detail = false;
         screen.clear(0);
-        screen.text(8, 7, "App Store", orange, 2);
+        screen.text(8, 7, "App Repo", orange, 2);
         char line[48];
         std::snprintf(line, sizeof(line), "%s   %u apps",
                       filter == 1   ? "Updates"
@@ -269,8 +269,8 @@ extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi *api, const CalcLa
     calc::sdk::Canvas screen(api->display);
     if (!api->files || api->files->struct_size < sizeof(CalcStoreFiles)) {
         screen.clear(0);
-        screen.text(8, 10, "App Store", orange, 2);
-        screen.text(8, 65, "Update PicoOS for App Store support.", white);
+        screen.text(8, 10, "App Repo", orange, 2);
+        screen.text(8, 65, "Update PicoOS for App Repo support.", white);
         screen.text(8, 298, "Esc Back", muted);
         screen.present();
         for (;;) {

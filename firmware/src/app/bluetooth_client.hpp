@@ -24,9 +24,11 @@ private:
         calc::bluetooth::Address target{};
         std::size_t head{},count{};
         int changing_listener{-1};
+        unsigned logged_reports{};
+        std::uint8_t last_write_status{};
         bool listener_was_used{};
     };
-    CalcResult open(bool saved,std::uint32_t peer,std::uint32_t& session);
+    CalcResult open(unsigned saved,std::uint32_t peer,std::uint32_t& session);
     CalcResult request(std::uint32_t session,const CalcBleClientRequest&);
     bool valid(std::uint32_t session) const {return storage_ && session && session==session_ && !revoked_;}
     void push(CalcBleClientEvent event);
@@ -50,6 +52,7 @@ private:
     hci_con_handle_t connection_{HCI_CON_HANDLE_INVALID};
     std::uint32_t generation_{},session_{},state_{CALC_BLE_CLIENT_DISCONNECTED};
     CalcResult fault_{CALC_OK};
-    bool registered_{},revoked_{},connecting_{},pending_{},timer_active_{},send_pending_{},claimed_{};
+    bool registered_{},revoked_{},connecting_{},pending_{},timer_active_{},send_pending_{},claimed_{},secure_{};
+    btstack_packet_callback_registration_t security_events_{};
 };
 }

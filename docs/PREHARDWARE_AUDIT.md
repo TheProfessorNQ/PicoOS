@@ -1,5 +1,31 @@
 # OS implementation audit — current inventory
 
+2026-12-01 - The user measured pinned Calculator opening in about 2 seconds on the shop Calc with PicoOS 18, down from about 6 seconds before the pinned-launch change. These are approximate user-observed launch times. D&D Companion has a separate host SD-read measurement; its on-device timing for this change remains unmeasured.
+
+2026-12-01 - Local signed PicoOS 18 installed and verified on the shop Pico 2 W; launcher screenshot confirmed startup. Matching pins skip both SD code images and relocation target reads. A journal-bound 128-bit SHA-256 tag covers the published trailer, code ranges and remaining startup bytes; relocated flash code and SD-backed resources retain their integrity checks. Older pins acquire the tag after one verified launch. Six host suites passed, including stale updates, modified initializers/resource index, reads forbidden across code ranges, and interrupted defragmentation. Actual D&D package in the host loader read 115640 SD bytes pinned vs 378104 unpinned. Next: on-device timing after the first launch of an existing pin.
+
+2026-12-01 - Local signed PicoOS sequence 17 on the shop Pico 2 W advertises HID keyboard appearance (0x03C1) together with the HID service and complete name during BLE host pairing and saved-host reconnect. Bluetooth manager and transport host tests passed, including the exact 28-byte pairing advertisement. Standard firmware checks and flash verification passed. LCD capture confirmed the launcher. Next: check discovery and text input on the HDMI Google TV device.
+
+2026-12-01 - User accepted the receiver pointer pacing in Keyboard 0.4.4. Keyboard 0.5.0 now saves the selected connection type using private versioned settings, launches paused, and shows separate connection setup and active keyboard/mouse controls. Host UI tests cover saved routes, cancelled and corrupt preferences, output activation and bounded redraw. The standard Pico 2 W package passed the stack budget and builds at 114360 bytes. Installed on the shop Calc. Independent SD readback matched the package size and SHA-256. Next: user feedback on the layout.
+
+2026-12-01 - Shop Calc and Raytac receiver: user confirmed Shift+T then a produced exactly Ta and arrow motion reached Windows. USB log recorded ATT success for the keyboard and pointer; the recorded disconnect was initiated locally on exit. Keyboard 0.4.4 now sends the first queued report immediately and paces held-arrow repeats to receiver acknowledgments. Three host suites passed, including delayed acknowledgments with button press/release during motion. SD readback matched all 114268 bytes. The remaining check is how far the pointer travels after arrow release on the new build.
+
+2026-12-01 - Corrected the Raytac receiver ATT write authorization. The S140 6.1.1 reply now includes update, offset, length and the accepted bytes. A reply submission failure schedules neutral HID reports and disconnects the link. Installed on the shop receiver; Windows enumerated the keyboard and mouse. Host checks covered Shift+T, all-keys-up, pointer motion, USB busy retry and authorization failure. Next is physical delivery using the saved bond.
+
+2026-12-01 - The Calc Bluetooth settings screen confirmed the radio was disabled during the initial receiver pairing failure. The user enabled it and used the receiver. Keyboard 0.4.3 passed on-device package readback. Local signed standard PicoOS sequence 16 was flashed and verified. The input policy now matches printable shifted/unshifted labels on release. Receiver diagnostics record ATT write status, report length and disconnect reason. The reported mouse motion failure and intermittent disconnect are under hardware investigation.
+
+2026-12-01 - Shop MDBT50Q-RX triple-click LED confirmed. The Calc showed PAIRING FAILED with Keyboard 0.4.2. The 0.4.3 host UI checks cover automatic selection of a single receiver, explicit selection among several and the disabled-radio message. Physical enrollment and reconnect remain open.
+
+2026-12-01 - Triple-click receiver UF2 installed on MDBT50Q-RX. Windows reported the HID keyboard and mouse OK. Keyboard 0.4.2 verified on the shop Calc. Host checks covered switch bounce, held input, exact and expired two-second windows, and timer rollover. The physical triple click and live Calc pairing remain to be checked.
+
+2026-12-01 - Installed sequence 15 and Keyboard 0.4.1 on the shop Calc. The receiver and Calc now carry matching builds. First physical enrollment and input/reconnect checks remain open.
+
+2026-12-01 - Raytac receiver USB enumeration passed on Windows (two HID interfaces). Standard Pico 2 W sequence 15 and Keyboard 0.4.1 implement 30-second button enrollment. Boundary, single-use and saved-bond host checks passed. Physical Calc enrollment, key/mouse delivery and saved-bond reconnection remain pending.
+
+2026-11-30 - Network Scanner 0.3.0 and the local sequence 13 standard Pico 2 W candidate add interface-selected DNS-SD browsing alongside BOOTP. Shop PC packet replay identified eight hosts, including two printers, Breakroom TV and the file server. Both interface paths have host coverage. Device-side discovery on each physical interface is a separate acceptance check.
+
+2026-11-30 — Network Scanner 0.2.0 adds a startup interface choice, numerically ordered inventory, observed DHCP names, persistent MAC labels and profile graphics. Hardware acceptance remains pending. General mDNS/SSDP advertisements are outside the current app-facing UDP service.
+
 2026-11-30 � Standard Pico 2 W sequence 12 is a local firmware-only candidate. The signed OTA is 1,314,528 bytes with zero app bytes. Device adoption requires a one-time Pico BOOTSEL update because the earlier protected bootstrap rejects empty app payloads. The legacy public channel remains on 11. Next is device acceptance of the new bootstrap and firmware-only OTA before Stable promotion.
 
 2026-11-30 � The standard board firmware contains its own HTTPS client for System Update. The OTA bundle omits the retired app, and the launcher skips existing copies by identity. On-device acceptance of the new resident path is pending.

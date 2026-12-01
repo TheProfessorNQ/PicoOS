@@ -1,4 +1,5 @@
 #include <calc/w5500.hpp>
+#include <calc/mdns.hpp>
 
 #include <algorithm>
 #include <array>
@@ -576,7 +577,14 @@ CalcResult Device::send_udp(std::uint8_t socket, const CalcUdpEndpoint& peer,
     }
     r=write(socket_register_block(socket),socket_destination_ip_register,peer.address);
     if(r==CALC_OK)r=write_u16(socket_register_block(socket),socket_destination_port_register,peer.port);
-    if(r==CALC_OK)r=write_socket(socket,bytes);
+    const bool mdns=peer.port==5353 && peer.address[0]==224 && peer.address[1]==0 &&
+                    peer.address[2]==0 && peer.address[3]==251;
+    if(r==CALC_OK && mdns) {
+        constexpr std::array<std::uint8_t,6> group_mac{1,0,0x5e,0,0,251};
+        r=write(socket_register_block(socket),0x0006,group_mac);
+        if(r==CALC_OK) r=write_u8(socket_register_block(socket),0x0016,255);
+    }
+    if(r==CALC_OK)r=write_socket(socket,bytes,mdns);
     if(r==CALC_OK)app_udp_send_pending_=true;
     return r;
 }
@@ -596,7 +604,8 @@ CalcResult Device::receive_udp(std::uint8_t socket,CalcUdpEndpoint& peer,
     const std::size_t length=(std::size_t(header[6])<<8)|header[7];
     if(length+8>2048){static_cast<void>(close_socket(socket,false));return CALC_ERROR_IO;}
     if(length+8>count)return CALC_ERROR_WOULD_BLOCK;
-    const bool fits=length<=bytes.size() && length<=CALC_UDP_MAX_DATAGRAM;
+    const auto source_port=static_cast<std::uint16_t>((header[4]<<8)|header[5]);
+    const bool fits=length<=bytes.size() && length<=(source_port==5353?mdns::maximum_ipv4_udp_payload:CALC_UDP_MAX_DATAGRAM);
     if(fits && length)r=transfer_memory(socket_receive_block(socket),static_cast<std::uint16_t>(pointer+8),bytes.first(length),{});
     if(r==CALC_OK)r=write_u16(socket_register_block(socket),socket_receive_read_pointer_register,static_cast<std::uint16_t>(pointer+8+length));
     if(r==CALC_OK)r=command(socket,command_receive);
@@ -734,7 +743,7 @@ CalcResult Device::transfer_memory(const std::uint8_t block,
 }
 
 CalcResult Device::write_socket(const std::uint8_t socket,
-                                const std::span<const std::uint8_t> bytes) {
+                                const std::span<const std::uint8_t> bytes, bool use_destination_mac) {
     if (socket >= socket_count || bytes.empty() || bytes.size() > socket_buffer_bytes)
         return CALC_ERROR_INVALID_ARGUMENT;
     std::uint16_t free_bytes{};
@@ -751,7 +760,7 @@ CalcResult Device::write_socket(const std::uint8_t socket,
         pointer = static_cast<std::uint16_t>(pointer + bytes.size());
         result = write_u16(block, socket_transmit_write_pointer_register, pointer);
     }
-    if (result == CALC_OK) result = command(socket, command_send);
+    if (result == CALC_OK) result = command(socket, use_destination_mac ? 0x21U : command_send);
     return result;
 }
 

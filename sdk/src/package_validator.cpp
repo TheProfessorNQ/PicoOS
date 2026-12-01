@@ -243,9 +243,50 @@ bool read_resource_chunk(const PackageSource source, const ValidatedPackage& pac
            read_source(source, payload + offset, bytes) && sha256(bytes) == expected;
 }
 
+bool compute_pin_launch_tag(const PackageSource source, const ValidatedPackage& package,
+                            PinLaunchTag& tag) {
+    const auto end = package.resource_count ? package.resource_payload_offset : package.hash_offset;
+    std::array<FileRange,2> code{};
+    std::size_t count{};
+    for (const auto& segment : package.segments) {
+        if (segment.type != CALC_CAPP_SEGMENT_XIP_IMAGE && segment.type != CALC_CAPP_SEGMENT_SRAM_IMAGE)
+            continue;
+        if (count == code.size() || !range_valid(segment.file_offset,segment.file_size,end)) return false;
+        code[count++] = {segment.file_offset,segment.file_size};
+    }
+    if (!count) return false;
+    if (count == 2 && code[1].offset < code[0].offset) std::swap(code[0],code[1]);
+    Sha256 hash;
+    hash.update(package.package_digest);
+    for (const auto& range : code) {
+        for (auto value : {range.offset,range.size}) {
+            const std::array<std::uint8_t,4> encoded{static_cast<std::uint8_t>(value),
+                static_cast<std::uint8_t>(value>>8),static_cast<std::uint8_t>(value>>16),
+                static_cast<std::uint8_t>(value>>24)};
+            hash.update(encoded);
+        }
+    }
+    std::array<std::uint8_t,512> buffer{};
+    std::uint32_t cursor{};
+    for (std::size_t i=0; i<=count; ++i) {
+        const auto stop = i<count ? code[i].offset : end;
+        if (cursor>stop) return false;
+        while (cursor<stop) {
+            auto part=std::span(buffer).first(std::min<std::size_t>(stop-cursor,buffer.size()));
+            if (!read_source(source,cursor,part)) return false;
+            hash.update(part);
+            cursor+=static_cast<std::uint32_t>(part.size());
+        }
+        if (i<count) cursor+=code[i].size;
+    }
+    const auto digest=hash.finish();
+    std::copy_n(digest.begin(),tag.size(),tag.begin());
+    return true;
+}
+
 PackageValidationResult validate_package_stream(const PackageSource source,
                                                 const std::uint32_t shell_abi_version,
-                                                const ValidationScope scope) {
+                                                const ValidationScope scope, const PinLaunchLookup pin) {
     if (source.read == nullptr || source.size < CALC_CAPP_HEADER_SIZE_V0 ||
         source.size > CALC_CAPP_MAX_FILE_SIZE_V0 || shell_abi_version == 0U) {
         return failure(PackageValidationError::invalid_source);
@@ -495,56 +536,6 @@ PackageValidationResult validate_package_stream(const PackageSource source,
         }
     }
 
-    if (relocatable) {
-        const CalcCappSegmentV0* xip_segment = nullptr;
-        const CalcCappSegmentV0* data_segment = nullptr;
-        for (std::size_t index = 0U; index < segment_count; ++index) {
-            if (package.segments[index].type == CALC_CAPP_SEGMENT_XIP_IMAGE)
-                xip_segment = &package.segments[index];
-            else if (package.segments[index].type == CALC_CAPP_SEGMENT_DATA)
-                data_segment = &package.segments[index];
-        }
-        if (xip_segment == nullptr || data_segment == nullptr)
-            return failure(PackageValidationError::invalid_relocation);
-        std::array<std::uint8_t, CALC_CAPP_RELOCATION_ENTRY_SIZE_V0> relocation_bytes{};
-        std::array<std::uint8_t, 4> target_bytes{};
-        std::uint16_t previous_segment{};
-        std::uint32_t previous_offset{};
-        for (std::uint32_t index = 0U; index < package.relocation_count; ++index) {
-            const std::uint32_t entry_offset = package.relocation_table_offset +
-                index * CALC_CAPP_RELOCATION_ENTRY_SIZE_V0;
-            if (!read_source(source, entry_offset, relocation_bytes))
-                return failure(PackageValidationError::source_read);
-            const CalcCappRelocationV0 relocation{
-                read_u16(relocation_bytes, 0U), read_u16(relocation_bytes, 2U),
-                read_u32(relocation_bytes, 4U)};
-            const CalcCappSegmentV0* location =
-                relocation.location_segment_type == CALC_CAPP_SEGMENT_XIP_IMAGE ? xip_segment
-                : relocation.location_segment_type == CALC_CAPP_SEGMENT_DATA ? data_segment
-                                                                             : nullptr;
-            if (location == nullptr ||
-                relocation.kind != CALC_CAPP_RELOCATION_XIP_DELTA_32 ||
-                !aligned(relocation.offset, 4U) || relocation.offset > location->file_size ||
-                location->file_size - relocation.offset < target_bytes.size() ||
-                (index != 0U &&
-                 (relocation.location_segment_type < previous_segment ||
-                  (relocation.location_segment_type == previous_segment &&
-                   relocation.offset <= previous_offset)))) {
-                return failure(PackageValidationError::invalid_relocation);
-            }
-            if (!read_source(source, location->file_offset + relocation.offset, target_bytes))
-                return failure(PackageValidationError::source_read);
-            const std::uint32_t target = read_u32(target_bytes, 0U) & ~1U;
-            const std::uint64_t xip_end =
-                static_cast<std::uint64_t>(xip_segment->memory_address) +
-                xip_segment->memory_size;
-            if (target < xip_segment->memory_address || target > xip_end)
-                return failure(PackageValidationError::invalid_relocation);
-            previous_segment = relocation.location_segment_type;
-            previous_offset = relocation.offset;
-        }
-    }
-
     // Every executable, relocation target, descriptor, icon and metadata byte
     // must be covered by the startup hash and disjoint from its digest index.
     for (std::size_t i = 0; i < file_range_count; ++i) {
@@ -637,6 +628,64 @@ PackageValidationResult validate_package_stream(const PackageSource source,
         }
     }
 
+    if (!read_source(source, package.hash_offset, package.package_digest))
+        return failure(PackageValidationError::source_read);
+    if (scope == ValidationScope::launch && relocatable && pin.match &&
+        pin.match(pin.context, source, package, package.executable_digest)) {
+        result.error = PackageValidationError::none;
+        return result;
+    }
+
+    if (relocatable) {
+        const CalcCappSegmentV0* xip_segment = nullptr;
+        const CalcCappSegmentV0* data_segment = nullptr;
+        for (std::size_t index = 0U; index < segment_count; ++index) {
+            if (package.segments[index].type == CALC_CAPP_SEGMENT_XIP_IMAGE)
+                xip_segment = &package.segments[index];
+            else if (package.segments[index].type == CALC_CAPP_SEGMENT_DATA)
+                data_segment = &package.segments[index];
+        }
+        if (xip_segment == nullptr || data_segment == nullptr)
+            return failure(PackageValidationError::invalid_relocation);
+        std::array<std::uint8_t, CALC_CAPP_RELOCATION_ENTRY_SIZE_V0> relocation_bytes{};
+        std::array<std::uint8_t, 4> target_bytes{};
+        std::uint16_t previous_segment{};
+        std::uint32_t previous_offset{};
+        for (std::uint32_t index = 0U; index < package.relocation_count; ++index) {
+            const std::uint32_t entry_offset = package.relocation_table_offset +
+                index * CALC_CAPP_RELOCATION_ENTRY_SIZE_V0;
+            if (!read_source(source, entry_offset, relocation_bytes))
+                return failure(PackageValidationError::source_read);
+            const CalcCappRelocationV0 relocation{
+                read_u16(relocation_bytes, 0U), read_u16(relocation_bytes, 2U),
+                read_u32(relocation_bytes, 4U)};
+            const CalcCappSegmentV0* location =
+                relocation.location_segment_type == CALC_CAPP_SEGMENT_XIP_IMAGE ? xip_segment
+                : relocation.location_segment_type == CALC_CAPP_SEGMENT_DATA ? data_segment
+                                                                             : nullptr;
+            if (location == nullptr ||
+                relocation.kind != CALC_CAPP_RELOCATION_XIP_DELTA_32 ||
+                !aligned(relocation.offset, 4U) || relocation.offset > location->file_size ||
+                location->file_size - relocation.offset < target_bytes.size() ||
+                (index != 0U &&
+                 (relocation.location_segment_type < previous_segment ||
+                  (relocation.location_segment_type == previous_segment &&
+                   relocation.offset <= previous_offset)))) {
+                return failure(PackageValidationError::invalid_relocation);
+            }
+            if (!read_source(source, location->file_offset + relocation.offset, target_bytes))
+                return failure(PackageValidationError::source_read);
+            const std::uint32_t target = read_u32(target_bytes, 0U) & ~1U;
+            const std::uint64_t xip_end =
+                static_cast<std::uint64_t>(xip_segment->memory_address) +
+                xip_segment->memory_size;
+            if (target < xip_segment->memory_address || target > xip_end)
+                return failure(PackageValidationError::invalid_relocation);
+            previous_segment = relocation.location_segment_type;
+            previous_offset = relocation.offset;
+        }
+    }
+
     Sha256 hash;
     Sha256 executable_hash;
     const auto& executable = package.segments[entry_segment_index];
@@ -656,9 +705,6 @@ PackageValidationResult validate_package_stream(const PackageSource source,
         const auto last = std::min(cursor + count, executable_end);
         if (first < last) executable_hash.update(bytes.subspan(first - cursor, last - first));
         cursor += count;
-    }
-    if (!read_source(source, package.hash_offset, package.package_digest)) {
-        return failure(PackageValidationError::source_read);
     }
     if (hash.finish() != package.package_digest) {
         return failure(PackageValidationError::hash_mismatch);

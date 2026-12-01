@@ -40,7 +40,10 @@ release/disconnect completes. Switching to another profile while closing returns
 busy. Generic GATT and HID cannot own the radio simultaneously.
 
 F5 → Bluetooth: F6 enables/disables and saves that preference; F1 opens a bounded
-host-pairing window; confirm the displayed code. A newly saved host prompts for
+host-pairing window. Both that window and BLE reconnect advertise the full name
+`PicoOS Keyboard`, HID service UUID `0x1812` and Keyboard Appearance `0x03C1`
+in the primary advertising packet so a host can classify it before connecting.
+Confirm the displayed code. A newly saved host prompts for
 an alias. F3 renames; F4 forgets; F2 scans nearby devices. Discovery holds at most
 eight rows to preserve standard-board SRAM. Enabling alone does not advertise.
 The radio sleeps after fifteen idle seconds and wakes for a requested operation.

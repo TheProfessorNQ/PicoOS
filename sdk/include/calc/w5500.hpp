@@ -127,7 +127,8 @@ public:
     [[nodiscard]] CalcResult socket_tx_free(std::uint8_t socket,
                                             std::uint16_t& bytes);
     [[nodiscard]] CalcResult write_socket(std::uint8_t socket,
-                                          std::span<const std::uint8_t> bytes);
+                                          std::span<const std::uint8_t> bytes,
+                                          bool use_destination_mac = false);
     [[nodiscard]] CalcResult read_socket(std::uint8_t socket,
                                          std::span<std::uint8_t> bytes);
 

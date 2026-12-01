@@ -18,7 +18,7 @@ int advertising{},bondable{},disconnected{},confirmed{},pairing{};
 std::uint16_t interval{},interval_max{};
 std::uint8_t advert_type{255},filter{255},channels{};
 std::vector<std::uint8_t> adv;
-bool stored_bond{},valid_security=true;
+bool stored_bond{},valid_security=true,mitm=true;
 std::vector<std::uint8_t> metadata;
 std::map<std::uint32_t,std::vector<std::uint8_t>> classic_metadata;
 bool classic_key{};
@@ -74,10 +74,12 @@ void gap_advertisements_set_params(std::uint16_t min,std::uint16_t max,std::uint
 void gap_advertisements_set_data(std::uint8_t size,std::uint8_t* data){adv.assign(data,data+size);}
 void gap_advertisements_enable(int value){advertising=value;}
 void sm_request_pairing(hci_con_handle_t){++pairing;} void sm_bonding_decline(hci_con_handle_t){}
+unsigned button_pair_confirmations{};
+void sm_just_works_confirm(hci_con_handle_t){++button_pair_confirmations;}
 void sm_numeric_comparison_confirm(hci_con_handle_t){++confirmed;} int sm_le_device_index(hci_con_handle_t){return 0;}
 int le_device_db_max_count(){return 1;}
 void le_device_db_info(int,int* type,bd_addr_t address,sm_key_t){*type=stored_bond?BD_ADDR_TYPE_LE_PUBLIC:BD_ADDR_TYPE_UNKNOWN;std::memset(address,0,6);address[5]=1;}
-void le_device_db_encryption_get(int,std::uint16_t*,std::uint8_t*,sm_key_t,int* size,int* auth,int*,int* secure){*size=16;*auth=valid_security;*secure=valid_security;}
+void le_device_db_encryption_get(int,std::uint16_t*,std::uint8_t*,sm_key_t,int* size,int* auth,int*,int* secure){*size=16;*auth=valid_security && mitm;*secure=valid_security;}
 void le_device_db_remove(int){stored_bond=false;}
 void btstack_tlv_get_instance(const btstack_tlv_t** out,void** context){*out=&tlv;*context=nullptr;}
 }

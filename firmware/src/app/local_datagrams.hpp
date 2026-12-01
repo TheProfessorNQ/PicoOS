@@ -18,6 +18,7 @@ private:
     CalcResult query(std::uint32_t,CalcUdpInterface*);
     CalcResult open(std::uint32_t,std::uint16_t,CalcUdpHandle*);
     CalcResult receive(CalcUdpHandle,CalcUdpEndpoint*,void*,std::uint32_t,std::uint32_t*);
+    CalcResult send(CalcUdpHandle,const CalcUdpEndpoint*,const void*,std::uint32_t);
     CalcResult neighbor(CalcUdpHandle,std::uint32_t,std::uint8_t*,std::uint8_t*);
     static void received(void*,udp_pcb*,pbuf*,const ip_addr_t*,u16_t);
     W5500Backend* wired_;
@@ -25,10 +26,11 @@ private:
     CalcUdpApi api_;
     CalcUdpHandle handle_{},inner_{},generation_{};
     std::uint32_t interface_{};
+    bool browse_{};
     struct WifiSession {
         NetworkTime::Lease lease;
         std::uint32_t generation{};
-        bool collecting{};
+        bool collecting{},browse{};
         udp_pcb* socket{};
         struct Packet { pbuf* data{}; CalcUdpEndpoint from{}; };
         std::array<Packet,4> queue{};

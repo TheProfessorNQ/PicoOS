@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <array>
+#include <span>
 
 namespace calc::app::bluetooth {
 
@@ -69,6 +70,9 @@ public:
     }
     void cancel();
     [[nodiscard]] bool pair(calc::bluetooth::ScanHandle peer);
+    [[nodiscard]] bool pair_receiver(calc::bluetooth::ScanHandle peer);
+    bool receiver_at(int slot, calc::bluetooth::Address& address, std::span<char> name = {}) const;
+    static void receiver_security(bool enable);
     [[nodiscard]] bool confirm();
     [[nodiscard]] bool persist_alias(calc::bluetooth::PeerHandle peer);
     [[nodiscard]] bool forget(calc::bluetooth::PeerHandle peer);
@@ -93,6 +97,8 @@ public:
 
 private:
     friend class HidTransport;
+    static constexpr std::uint16_t keyboard_appearance = 0x03c1;
+    static void set_keyboard_advertising_data();
     static void packet_handler(std::uint8_t packet_type, std::uint16_t channel,
                                std::uint8_t* packet, std::uint16_t size);
     void handle_packet(std::uint8_t packet_type, const std::uint8_t* packet,
@@ -133,6 +139,7 @@ private:
     bool host_profile_ready_{}, incoming_pairing_{};
     bool classic_pairing_{};
     bool passkey_entry_{};
+    bool enrolling_receiver_{};
     void (*prepare_host_profile_)(){};
 };
 

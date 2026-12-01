@@ -1,10 +1,10 @@
-# PicoOS App Store
+# PicoOS App Repo
 
 ## On the Calc
 
-The App Store is included in the [starter SD apps](DEVELOPER_HANDOFF.md) for the standard Pico 2 W. On an existing card, you can copy just `apps/app-store.capp` if the store is missing. Preview 12 downloads firmware through **F5 → System Update**. Install or update individual apps from the App Store. For the one-time bootstrap upgrade from an earlier preview, see [Recovery and Update](RECOVERY_AND_UPDATE.md).
+The App Repo is included in the [starter SD apps](DEVELOPER_HANDOFF.md) for the standard Pico 2 W. On an existing card, you can copy just `apps/app-store.capp` if the store is missing. Preview 12 downloads firmware through **F5 → System Update**. Install or update individual apps from the App Repo. For the one-time bootstrap upgrade from an earlier preview, see [Recovery and Update](RECOVERY_AND_UPDATE.md).
 
-Open **App Store** from the launcher with a working network route, a set clock and a writable SD card. F1 refreshes the catalog. F2 cycles through All, Updates and New. Highlight a title and press Enter for its installed version, offered version and size. Press Enter on that screen to install or update. Escape cancels a download or returns to the list. Exit to the launcher to use the installed app.
+Open **App Repo** from the launcher with a working network route, a set clock and a writable SD card. F1 refreshes the catalog. F2 cycles through All, Updates and New. Highlight a title and press Enter for its installed version, offered version and size. Press Enter on that screen to install or update. Escape cancels a download or returns to the list. Exit to the launcher to use the installed app.
 
 From Preview 4 on, a fresh store install takes its filename from the verified package title, for example `Calculator.capp` or `D&D Companion.capp`. If the filename is occupied, the new file gets an ID suffix. Unsupported filename characters become spaces, and an empty result uses `App`. Updates preserve the existing filename, including UUID names created by Preview 3. You can rename one of those on your SD card and future updates will follow it.
 
@@ -51,7 +51,7 @@ Direct publishing requires write access to the public repository. For a pull req
 
 The first format allows 128 application IDs, eight enrolled publishers, a 32-byte display name and a 4 MiB package. The installer checks app compatibility, ID, version, publisher signature and package integrity. It stages the download on FAT32 and uses PicoOS’s journaled replacement. Leave space for the download and the replacement copy. The old version remains usable after a cancelled or rejected download. App updates take effect on the next launch, including apps with stale flash pins.
 
-An OS release still includes its coordinated app set. The OS publisher compares this bundle to the current public store before publishing. A manually restored or previously downloaded firmware bundle can carry older bundled apps. Open App Store → Updates afterward to bring them current.
+A coordinated OS release can include an app set. Ordinary firmware-only releases leave installed apps in place. The OS publisher compares this bundle to the current public store before publishing. A manually restored or previously downloaded firmware bundle can carry older bundled apps. Open App Repo → Updates afterward to bring them current.
 
 ## Acceptance
 

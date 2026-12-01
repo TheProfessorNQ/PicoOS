@@ -35,6 +35,7 @@ struct Harness {
     std::map<std::string,std::string> files;
     std::string opened;
     std::function<void(CalcApi&)> configure_api;
+    std::function<void(std::string_view)> observe_drawn_text;
     std::size_t next{}, offset{};
     void type(std::string_view s) { for (unsigned char c : s) events.push_back(text(c)); }
     void fill(int x,int y,unsigned w,unsigned h,CalcColor color) {
@@ -65,6 +66,7 @@ struct Harness {
             },
             [](void* c,int x,int y,const char* bytes,std::size_t size,CalcColor color,unsigned scale)->CalcResult {
                 auto& s=*static_cast<Harness*>(c);
+                if(s.observe_drawn_text) s.observe_drawn_text({bytes,size});
                 for(std::size_t at=0;at<size;) {
                     const auto d=calc::font5x7::decode_utf8(bytes+at,size-at); at+=d.bytes;
                     const auto glyph=calc::font5x7::glyph(d.codepoint);

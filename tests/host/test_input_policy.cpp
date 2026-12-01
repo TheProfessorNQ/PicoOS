@@ -207,6 +207,24 @@ void test_physical_f10_and_sticky_function_keys() {
 int main() {
     {
         using namespace calc::input;
+        for (const auto labels : {std::string_view("]}"), std::string_view("1!"), std::string_view("aA")}) {
+            Policy policy;
+            const auto base=static_cast<std::uint8_t>(labels[0]);
+            const auto shifted=static_cast<std::uint8_t>(labels[1]);
+            policy.feed({raw_shift_left,PhysicalState::pressed},1); take(policy,1);
+            policy.feed({shifted,PhysicalState::pressed},2);
+            require(take(policy,2).code==shifted,"shifted press");
+            policy.feed({raw_shift_left,PhysicalState::released},3); take(policy,3);
+            policy.feed({base,PhysicalState::held},4);
+            require_empty(policy,4,"modifier change while held keeps a single printable press");
+            policy.feed({base,PhysicalState::released},5);
+            const auto released=take(policy,5);
+            require(released.code==shifted && released.state==PhysicalState::released,"release retains the pressed glyph");
+            require_empty(policy,2000000,"released printable key cannot repeat");
+        }
+    }
+    {
+        using namespace calc::input;
         constexpr std::array base{raw_tab, raw_delete, raw_escape, raw_f1};
         constexpr std::array shifted{raw_home, raw_end, raw_break, raw_f6};
         for (std::size_t i = 0; i < base.size(); ++i) {

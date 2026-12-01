@@ -31,6 +31,7 @@ using calc::bluetooth::Address;
 using calc::bluetooth::AddressKind;
 constexpr auto name_bytes = calc::bluetooth::maximum_name_bytes;
 constexpr std::uint32_t metadata_tag = 0x50424c00U; // PBL + LE database index
+constexpr std::uint32_t receiver_tag = 0x50425200U; // PBR + LE database index
 constexpr std::uint32_t classic_metadata_tag = 0x50424300U; // PBC + metadata slot
 constexpr std::size_t identity_bytes = 7U;
 using Metadata = std::array<std::uint8_t, identity_bytes + 2U * (name_bytes + 1U)>;
@@ -48,7 +49,7 @@ Address address_from(const bd_addr_t raw, AddressKind kind) {
     return address;
 }
 
-bool bond_identity(int index, Address& address) {
+bool bond_identity(int index, Address& address, bool require_mitm=true) {
     if (index < 0 || index >= le_device_db_max_count()) return false;
     int kind = BD_ADDR_TYPE_UNKNOWN;
     bd_addr_t raw{};
@@ -59,7 +60,7 @@ bool bond_identity(int index, Address& address) {
     int key_size{};
     le_device_db_encryption_get(index, nullptr, nullptr, nullptr, &key_size,
                                 &authenticated, nullptr, &secure);
-    if (authenticated == 0 || secure == 0 || key_size != 16) return false;
+    if ((require_mitm && authenticated == 0) || secure == 0 || key_size != 16) return false;
     address = address_from(raw, kind == BD_ADDR_TYPE_LE_PUBLIC ? AddressKind::le_public
                                                              : AddressKind::le_random);
     return true;
@@ -438,6 +439,9 @@ void Manager::handle_packet(const std::uint8_t packet_type,
         little_endian_read_16(packet, 2U) != connection_ ||
         (activity_ != Activity::pairing && !(activity_==Activity::confirm_code && passkey_entry_)))
         return;
+    if(enrolling_receiver_ && (event==SM_EVENT_NUMERIC_COMPARISON_REQUEST || event==SM_EVENT_PASSKEY_DISPLAY_NUMBER)){
+        stop_pairing();return;
+    }
     if (event == SM_EVENT_NUMERIC_COMPARISON_REQUEST && size >= 16U) {
         passkey_ = sm_event_numeric_comparison_request_get_passkey(packet);
         if (passkey_ <= 999'999U && sm_event_numeric_comparison_request_get_secure_connection(packet))
@@ -448,6 +452,10 @@ void Manager::handle_packet(const std::uint8_t packet_type,
         passkey_=sm_event_passkey_display_number_get_passkey(packet);
         if(!sm_event_passkey_display_number_get_secure_connection(packet) || passkey_>999999){stop_pairing();return;}
         passkey_entry_=confirmed_=true;set_activity(Activity::confirm_code);
+    } else if(event==SM_EVENT_JUST_WORKS_REQUEST && enrolling_receiver_ && size>=12 &&
+              sm_event_just_works_request_get_secure_connection(packet)){
+        confirmed_=true;
+        sm_just_works_confirm(connection_);
     } else if (event == SM_EVENT_JUST_WORKS_REQUEST || event == SM_EVENT_PASSKEY_INPUT_NUMBER) {
         sm_bonding_decline(connection_);
         set_activity(Activity::failed);
@@ -461,7 +469,8 @@ void Manager::handle_packet(const std::uint8_t packet_type,
         const int index = sm_le_device_index(connection_);
         Address identity{};
         bool known = false;
-        if (bond_identity(index, identity)) {
+        if (enrolling_receiver_ ? receiver_at(index,identity) : bond_identity(index, identity)) {
+            known=enrolling_receiver_;
             for (std::size_t row = 0U; row < model_.saved_count(); ++row) {
                 Address saved{};
                 const auto* peer = model_.saved_peer_at(row);
@@ -499,6 +508,10 @@ void Manager::poll() {
 }
 
 void Manager::set_activity(Activity activity) {
+    if(enrolling_receiver_ && (activity==Activity::idle || activity==Activity::failed ||
+       activity==Activity::paired || activity==Activity::closing)){
+        enrolling_receiver_=false;receiver_security(false);
+    }
     activity_ = activity;
     if (activity != Activity::confirm_code){passkey_ = 0U;passkey_entry_=false;}
     ++revision_;
@@ -523,6 +536,18 @@ bool Manager::start_scan() {
     return true;
 }
 
+void Manager::set_keyboard_advertising_data() {
+    static std::uint8_t data[]{
+        2, BLUETOOTH_DATA_TYPE_FLAGS, 6,
+        3, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, 0x12, 0x18,
+        3, BLUETOOTH_DATA_TYPE_APPEARANCE, static_cast<std::uint8_t>(keyboard_appearance & 0xff),
+        static_cast<std::uint8_t>(keyboard_appearance >> 8),
+        16, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME, 'P','i','c','o','O','S',' ','K','e','y','b','o','a','r','d'
+    };
+    static_assert(sizeof(data) <= 31, "Keyboard identity must fit one legacy advertisement");
+    gap_advertisements_set_data(sizeof(data),data);
+}
+
 bool Manager::pair_new_host() {
     const Lock lock(*this);
     if(!request_radio()){
@@ -534,14 +559,11 @@ bool Manager::pair_new_host() {
        model_.saved_count()>=calc::bluetooth::maximum_saved_peers ||
        (activity_!=Activity::idle && activity_!=Activity::paired && activity_!=Activity::failed)) return false;
     if(prepare_host_profile_)prepare_host_profile_();
-    static std::uint8_t data[]{2,BLUETOOTH_DATA_TYPE_FLAGS,6,
-        3,BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS,0x12,0x18,
-        16,BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME,'P','i','c','o','O','S',' ','K','e','y','b','o','a','r','d'};
     bd_addr_t unused{};
     // Open admission exists only in this user-requested pairing window.
     // Normal profile selection keeps its identity whitelist.
     gap_advertisements_set_params(0x60,0xa0,0,0,unused,7,0);
-    gap_advertisements_set_data(sizeof(data),data);
+    set_keyboard_advertising_data();
     gap_set_bondable_mode(1);confirmed_=false;incoming_pairing_=true;
     deadline_=now_ms()+60'000U;
     set_activity(Activity::advertising);gap_advertisements_enable(1);return true;
@@ -587,6 +609,33 @@ bool Manager::pair(calc::bluetooth::ScanHandle peer) {
     gap_set_bondable_mode(0);
     set_activity(Activity::failed);
     return false;
+}
+
+void Manager::receiver_security(bool enable) {
+    sm_set_io_capabilities(enable?IO_CAPABILITY_NO_INPUT_NO_OUTPUT:IO_CAPABILITY_DISPLAY_YES_NO);
+    const auto auth=SM_AUTHREQ_SECURE_CONNECTION | SM_AUTHREQ_BONDING;
+    sm_set_authentication_requirements(enable?auth:auth|SM_AUTHREQ_MITM_PROTECTION);
+}
+
+bool Manager::pair_receiver(calc::bluetooth::ScanHandle peer) {
+    const Lock lock(*this);
+    Address address{};
+    if(!model_.scan_address(peer,address) || address.kind==AddressKind::classic || !pair(peer))return false;
+    enrolling_receiver_=true;
+    receiver_security(true);
+    return true;
+}
+
+bool Manager::receiver_at(int slot, Address& address, std::span<char> name) const {
+    if(!bond_identity(slot,address,false))return false;
+    const auto record=read_metadata(slot,address,receiver_tag);
+    if(!record[identity_bytes])return false;
+    if(!name.empty()){
+        const auto* stored=reinterpret_cast<const char*>(record.data()+identity_bytes);
+        const auto length=std::min(name.size()-1,std::char_traits<char>::length(stored));
+        std::copy_n(stored,length,name.begin());name[length]=0;
+    }
+    return true;
 }
 
 bool Manager::confirm() {
@@ -669,6 +718,19 @@ void Manager::publish_classic_bond(){
 
 void Manager::publish_bond(int index) {
     Address address{};
+    if (enrolling_receiver_) {
+        if (!bond_identity(index,address,false)) {set_activity(Activity::failed);return;}
+        const btstack_tlv_t* tlv{};void* context{};
+        btstack_tlv_get_instance(&tlv,&context);
+        Metadata record{};
+        record[0]=static_cast<uint8_t>(address.kind);
+        std::copy(address.bytes.begin(),address.bytes.end(),record.begin()+1);
+        std::copy_n(pending_name_.begin(),name_bytes,record.begin()+identity_bytes);
+        const bool saved=tlv && tlv->store_tag(context,receiver_tag+static_cast<unsigned>(index),
+                                                 record.data(),static_cast<uint32_t>(record.size()))==0;
+        set_activity(saved?Activity::paired:Activity::failed);
+        return;
+    }
     if (!bond_identity(index, address)) {
         set_activity(Activity::failed);
         return;

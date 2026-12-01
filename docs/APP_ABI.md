@@ -1,6 +1,6 @@
 # PicoOS Application ABI — Version 0.28
 
-The App Store uses the optional `CalcStoreFiles` extension. The resident exposes the larger files table only to its enrolled store application UUID. Ordinary apps continue to receive `CalcFilesApi`. The extension inventories app UUIDs and commits an already downloaded package from the store’s private directory. See [App Store](APP_STORE.md).
+The App Repo uses the optional `CalcStoreFiles` extension. The resident exposes the larger files table only to its enrolled store application UUID. Ordinary apps continue to receive `CalcFilesApi`. The extension inventories app UUIDs and commits an already downloaded package from the store’s private directory. See [App Repo](APP_STORE.md).
 
 2026-11-24 ABI0.28 appends `pointer(context, handle, buttons, x, y, wheel)`
 to `CalcKeyboardOutputApi`. It shares the explicitly opened keyboard-output
@@ -1130,6 +1130,12 @@ frame and return. It does not change production lifecycle semantics.
 
 The optional tail of `CalcUdpApi` exposes `neighbor`. Check the table size and callback pointer before use. With an open W5500 UDP handle, `CALC_NEIGHBOR_START` temporarily claims socket 0. `REQUEST` issues an ARP request for one eligible address on the configured local subnet. `READ` returns an observed sender IPv4/MAC pair. A zero IPv4 address represents an unaddressed sender. `WOULD_BLOCK` is retryable and `NOT_FOUND` means an unrelated frame was consumed. `STOP` releases socket 0 for foreground TCP. Closing UDP or returning from the app releases the session. The OS owns the frame format and socket registers.
 
-The Wi-Fi interface ID opens a receive-only BOOTP listener on port 67 and holds a radio lease. Poll interface status while the station joins. Receive installs the UDP listener on the station netif, and checks link generation. Neighbor requests use lwIP ARP and reads return entries observed in that interface's ARP cache. Close, app exit or standby releases queued packets, socket, and radio lease. Each handle belongs to its selected interface.
+A discovery client can call `neighbor(context, handle, CALC_NEIGHBOR_ENABLE_MDNS, NULL, NULL)` after opening port 67 on either interface. A successful opt-in permits DNS-SD queries to 224.0.0.251 port 5353. Legacy unicast replies from port 5353 arrive alongside BOOTP client requests. Dispatch by source port and reserve 1472 receive bytes for a full Ethernet-MTU reply. Other sends retain the 1024-byte limit. An unsupported operation indicates the original BOOTP/ARP service. Closing the handle clears the opt-in. The ABI table layout is unchanged.
+
+The Wi-Fi interface ID opens a BOOTP listener on port 67 and holds a radio lease. Poll interface status while the station joins. Receive installs the UDP listener on the station netif, and checks link generation. Neighbor requests use lwIP ARP and reads return entries observed in that interface's ARP cache. Close, app exit or standby releases queued packets, socket, and radio lease. Each handle belongs to its selected interface.
 
 Numeric TCP opens may set `CALC_TCP_OPEN_ETHERNET_ONLY` or `CALC_TCP_OPEN_WIFI_ONLY` for interface-scoped diagnostics. An empty flags field retains the normal route selection. A foreground app must end W5500 neighbor collection before making a TCP connection.
+
+### In-app receiver enrollment
+
+Check the optional CalcBleClientApi tail and receiver_pairing_version before using pair_begin and pair_state. Scan, select a receiver token and begin pairing while its physical enrollment window is open. WAIT continues asynchronously. SAVED confirms that the bond and receiver metadata were stored. Cancel with scan(context, 0). Peer selector 2 lists button-enrolled receivers and re-encrypts the selected bond with a 16-byte LE Secure Connections key. Selector 1 retains the normal saved-peer list and the ordinary pairing policy.

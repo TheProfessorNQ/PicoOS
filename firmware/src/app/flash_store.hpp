@@ -2,6 +2,7 @@
 #define CALC_FIRMWARE_APP_FLASH_STORE_HPP
 
 #include "app/cache.hpp"
+#include <calc/package_validator.hpp>
 
 #include <algorithm>
 #include <array>
@@ -49,6 +50,7 @@ struct FlashStoreEntry {
     std::array<std::uint8_t, CALC_CAPP_APPLICATION_ID_SIZE> application_id{};
     capp::Sha256Digest package_digest{};
     capp::Sha256Digest payload_digest{};
+    capp::PinLaunchTag launch_tag{};
 };
 
 struct FlashStoreTable {

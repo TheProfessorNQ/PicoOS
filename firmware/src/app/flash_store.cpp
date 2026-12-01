@@ -15,6 +15,8 @@ constexpr std::array<std::uint8_t, 4> commit_magic{'P', 'A', 'C', '4'};
 constexpr std::size_t header_size = 64U;
 constexpr std::size_t entry_size = 112U;
 constexpr std::size_t footer_offset = flash_store_snapshot_size - 16U;
+constexpr std::size_t tags_offset = header_size + entry_size * flash_store_max_entries;
+static_assert(tags_offset + sizeof(capp::PinLaunchTag) * flash_store_max_entries <= footer_offset);
 constexpr std::size_t crc_offset = flash_store_snapshot_size - 4U;
 
 // Flash-store operations are foreground-owned. Keep their large scratch storage
@@ -136,6 +138,8 @@ bool encode_table(const FlashStoreTable& table, const std::uint32_t flash_size,
                   bytes.begin() + static_cast<std::ptrdiff_t>(offset + 40U));
         std::copy(entry.payload_digest.begin(), entry.payload_digest.end(),
                   bytes.begin() + static_cast<std::ptrdiff_t>(offset + 72U));
+        std::copy(entry.launch_tag.begin(),entry.launch_tag.end(),
+                  bytes.begin() + tags_offset + index * entry.launch_tag.size());
     }
     std::copy(commit_magic.begin(), commit_magic.end(),
               bytes.begin() + static_cast<std::ptrdiff_t>(footer_offset));
@@ -144,7 +148,7 @@ bool encode_table(const FlashStoreTable& table, const std::uint32_t flash_size,
 }
 
 bool decode_table(const std::span<const std::uint8_t> bytes,
-                  const std::uint32_t flash_size, FlashStoreTable& table) {
+                  const std::uint32_t flash_size, FlashStoreTable& decoded) {
     const std::uint32_t expected_blocks = flash_store_block_count_for(flash_size);
     if (bytes.size() != flash_store_snapshot_size ||
         !std::equal(table_magic.begin(), table_magic.end(), bytes.begin()) ||
@@ -164,7 +168,9 @@ bool decode_table(const std::span<const std::uint8_t> bytes,
         return false;
     }
 
-    FlashStoreTable decoded{};
+    // Both callers decode into the guarded scratch candidate. Publish only
+    // after success; a second full table here would consume the loader stack.
+    decoded.entries.fill({});
     decoded.generation = read_u32(bytes, 12U);
     decoded.block_count = static_cast<std::uint16_t>(expected_blocks);
     std::uint16_t occupied{};
@@ -190,6 +196,8 @@ bool decode_table(const std::span<const std::uint8_t> bytes,
         }
         FlashStoreEntry entry{};
         entry.kind = kind;
+        std::copy_n(bytes.begin() + tags_offset + index * entry.launch_tag.size(),
+                    entry.launch_tag.size(),entry.launch_tag.begin());
         entry.start_block = read_u16(bytes, offset + 2U);
         entry.block_count = read_u16(bytes, offset + 4U);
         entry.payload_size = read_u32(bytes, offset + 8U);
@@ -240,7 +248,6 @@ bool decode_table(const std::span<const std::uint8_t> bytes,
         ++occupied;
     }
     if (occupied != read_u16(bytes, 18U)) return false;
-    table = decoded;
     return true;
 }
 

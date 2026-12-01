@@ -1,5 +1,7 @@
 #include "app/bluetooth_client.hpp"
 #include <algorithm>
+#include <cstdio>
+#include <ble/le_device_db.h>
 #include <limits>
 #include <new>
 
@@ -27,10 +29,20 @@ const CalcBleClientApi* ClientTransport::api(){
             return s.manager_.start_scan()?CALC_OK:CALC_ERROR_WOULD_BLOCK;
         },
         [](void* p,std::uint32_t saved,std::uint32_t index,CalcBluetoothPeer* out)->CalcResult{
-            if(!out || saved>1)return CALC_ERROR_INVALID_ARGUMENT;
+            if(!out || saved>2)return CALC_ERROR_INVALID_ARGUMENT;
             *out={};auto& s=*static_cast<ClientTransport*>(p);const Manager::Lock lock(s.manager_);
             if(!s.manager_.enabled())return CALC_ERROR_PERMISSION_DENIED;
             const auto& m=s.manager_.model();
+            if(saved && !s.manager_.request_radio())return CALC_ERROR_WOULD_BLOCK;
+            if(saved==2){
+                bt::Address address{};
+                for(int slot=0;slot<le_device_db_max_count();++slot){
+                    if(!s.manager_.receiver_at(slot,address,out->name))continue;
+                    if(index--)continue;
+                    out->token=static_cast<uint32_t>(slot)+1;return CALC_OK;
+                }
+                return CALC_ERROR_NOT_FOUND;
+            }
             for(std::size_t i=0;i<(saved?m.saved_count():m.scan_count());++i){
                 if(saved){const auto* row=m.saved_peer_at(i);if(!row || !bt::contains(row->transports,bt::Transport::low_energy))continue;
                     if(index--)continue;
@@ -41,8 +53,8 @@ const CalcBleClientApi* ClientTransport::api(){
             }return CALC_ERROR_NOT_FOUND;
         },
         [](void* p,std::uint32_t saved,std::uint32_t peer,std::uint32_t* out)->CalcResult{
-            if(!out || saved>1)return CALC_ERROR_INVALID_ARGUMENT;
-            *out=0;return static_cast<ClientTransport*>(p)->open(saved!=0,peer,*out);
+            if(!out || saved>2)return CALC_ERROR_INVALID_ARGUMENT;
+            *out=0;return static_cast<ClientTransport*>(p)->open(saved,peer,*out);
         },
         [](void* p,std::uint32_t session,std::uint32_t* state)->CalcResult{
             if(!state)return CALC_ERROR_INVALID_ARGUMENT;
@@ -66,16 +78,29 @@ const CalcBleClientApi* ClientTransport::api(){
             auto& s=*static_cast<ClientTransport*>(p);const Manager::Lock lock(s.manager_);
             if(!s.valid(session))return CALC_ERROR_INVALID_STATE;
             s.close();return CALC_OK;
-        }};
+        },
+        [](void* p,std::uint32_t peer)->CalcResult{
+            return static_cast<ClientTransport*>(p)->manager_.pair_receiver(handle<bt::ScanHandle>(peer))?CALC_OK:CALC_ERROR_INVALID_STATE;
+        },
+        [](void* p,std::uint32_t* state)->CalcResult{
+            if(!state)return CALC_ERROR_INVALID_ARGUMENT;
+            auto& m=static_cast<ClientTransport*>(p)->manager_;const Manager::Lock lock(m);
+            const auto a=m.activity();
+            *state=a==Manager::Activity::paired?CALC_BLE_PAIR_SAVED:
+                a==Manager::Activity::pairing || a==Manager::Activity::connecting?CALC_BLE_PAIR_WAIT:CALC_BLE_PAIR_FAILED;
+            return CALC_OK;
+        },
+        CALC_BLE_RECEIVER_BUTTON_PAIRING};
     return &api_;
 }
-CalcResult ClientTransport::open(bool saved,std::uint32_t peer,std::uint32_t& session){
+CalcResult ClientTransport::open(unsigned saved,std::uint32_t peer,std::uint32_t& session){
     const Manager::Lock lock(manager_);session=0;
     if(storage_ || claimed_)return CALC_ERROR_RESOURCE_BUSY;
     if(!manager_.enabled())return CALC_ERROR_PERMISSION_DENIED;
     if(!manager_.request_radio())return CALC_ERROR_WOULD_BLOCK;
     bt::Address address{};
-    const auto found=saved?manager_.model().peer_address(handle<bt::PeerHandle>(peer),address):manager_.model().scan_address(handle<bt::ScanHandle>(peer),address);
+    const auto found=saved==2?(peer && peer<=static_cast<unsigned>(le_device_db_max_count()) &&
+        manager_.receiver_at(static_cast<int>(peer-1),address)):saved?manager_.model().peer_address(handle<bt::PeerHandle>(peer),address):manager_.model().scan_address(handle<bt::ScanHandle>(peer),address);
     if(!found || address.kind==bt::AddressKind::classic || generation_==std::numeric_limits<std::uint32_t>::max())return CALC_ERROR_INVALID_ARGUMENT;
     if(manager_.activity()==Manager::Activity::scanning)manager_.cancel();
     if(!manager_.claim_profile(this,[](void* p){static_cast<ClientTransport*>(p)->app_exit();}))return CALC_ERROR_RESOURCE_BUSY;
@@ -85,9 +110,10 @@ CalcResult ClientTransport::open(bool saved,std::uint32_t peer,std::uint32_t& se
         if(instance_ && instance_!=this){storage_.reset();manager_.release_profile();claimed_=false;return CALC_ERROR_RESOURCE_BUSY;}
         instance_=this;initialize_gatt_client();
         hci_.callback=packet;hci_add_event_handler(&hci_);registered_=true;
+        security_events_.callback=packet;sm_add_event_handler(&security_events_);
         timer_.process=timeout;timer_.context=this;send_.callback=can_write;send_.context=this;
     }
-    storage_->target=address;session_=++generation_;revoked_=pending_=send_pending_=false;fault_=CALC_OK;
+    storage_->target=address;secure_=saved==2;session_=++generation_;revoked_=pending_=send_pending_=false;fault_=CALC_OK;
     state_=CALC_BLE_CLIENT_CONNECTING;connecting_=true;
     const auto result=gap_connect(address.bytes.data(),address.kind==bt::AddressKind::le_random?BD_ADDR_TYPE_LE_RANDOM:BD_ADDR_TYPE_LE_PUBLIC);
     if(result!=ERROR_CODE_SUCCESS){connecting_=false;revoked_=true;finish_disconnect();return CALC_ERROR_IO;}
@@ -107,6 +133,8 @@ void ClientTransport::push(CalcBleClientEvent e){
 }
 void ClientTransport::fail(CalcResult error){
     if(!storage_)return;
+    if(secure_)std::printf("receiver link failure=%d state=%u operation=%u\n",
+        static_cast<int>(error),static_cast<unsigned>(state_),static_cast<unsigned>(storage_->request.operation));
     state_=CALC_BLE_CLIENT_FAILED;fault_=error;storage_->head=storage_->count=0;disconnect();
 }
 void ClientTransport::disconnect(){
@@ -117,7 +145,7 @@ void ClientTransport::disconnect(){
 void ClientTransport::finish_disconnect(){
     disarm();connection_=HCI_CON_HANDLE_INVALID;connecting_=pending_=send_pending_=false;
     if(storage_)for(auto& l:storage_->listeners)if(l.used){gatt_client_stop_listening_for_characteristic_value_updates(&l.registration);l.used=false;}
-    if(claimed_){manager_.release_profile();claimed_=false;}
+    if(claimed_){if(secure_)Manager::receiver_security(false);manager_.release_profile();claimed_=false;}
     if(revoked_){storage_.reset();session_=0;state_=CALC_BLE_CLIENT_DISCONNECTED;return;}
     if(state_!=CALC_BLE_CLIENT_FAILED){state_=CALC_BLE_CLIENT_DISCONNECTED;push(event(CALC_BLE_CLIENT_LINK,state_));}
 }
@@ -126,6 +154,8 @@ void ClientTransport::app_exit(){const Manager::Lock lock(manager_);if(storage_)
 CalcResult ClientTransport::request(std::uint32_t session,const CalcBleClientRequest& r){
     const Manager::Lock lock(manager_);
     if(!valid(session) || state_!=CALC_BLE_CLIENT_CONNECTED)return CALC_ERROR_INVALID_STATE;
+    if(secure_ && (!gap_secure_connection(connection_) ||
+       gap_encryption_key_size(connection_)!=16))return CALC_ERROR_PERMISSION_DENIED;
     if(pending_)return CALC_ERROR_WOULD_BLOCK;
     if(r.operation<CALC_BLE_CLIENT_SERVICES || r.operation>CALC_BLE_CLIENT_SUBSCRIBE || r.size>20)return CALC_ERROR_INVALID_ARGUMENT;
     if(r.operation==CALC_BLE_CLIENT_CHARACTERISTICS && (!r.start_handle || r.end_handle<r.start_handle))return CALC_ERROR_INVALID_ARGUMENT;
@@ -166,6 +196,16 @@ CalcResult ClientTransport::request(std::uint32_t session,const CalcBleClientReq
 void ClientTransport::complete(std::uint8_t status){
     if(!pending_ || !storage_)return;
     auto& d=*storage_;
+    if(secure_ && d.request.operation==CALC_BLE_CLIENT_WRITE){
+        // Log report length and transport status, never keyboard content. Only
+        // the first success of each size and changes in error status matter.
+        const auto bytes=d.request.size;
+        const auto flag=bytes==5?1U:bytes==9?2U:0U;
+        if((!status && flag && !(d.logged_reports&flag)) || status!=d.last_write_status)
+            std::printf("receiver write bytes=%u att=%u\n",static_cast<unsigned>(bytes),static_cast<unsigned>(status));
+        if(!status)d.logged_reports|=flag;
+        d.last_write_status=status;
+    }
     if(d.changing_listener>=0 && ((status && !d.listener_was_used) || (!status && !d.request.subscription))){
         auto& l=d.listeners[static_cast<std::size_t>(d.changing_listener)];gatt_client_stop_listening_for_characteristic_value_updates(&l.registration);l.used=false;
     }
@@ -191,9 +231,23 @@ void ClientTransport::packet(std::uint8_t type,std::uint16_t,std::uint8_t* p,std
         }
         s.connection_=link;s.connecting_=false;s.disarm();
         if(s.revoked_ || s.state_==CALC_BLE_CLIENT_FAILED){s.disconnect();return;}
+        if(s.secure_){Manager::receiver_security(true);s.arm(15'000);sm_request_pairing(link);return;}
         s.state_=CALC_BLE_CLIENT_CONNECTED;s.push(event(CALC_BLE_CLIENT_LINK,s.state_));return;
     }
-    if(p[0]==HCI_EVENT_DISCONNECTION_COMPLETE && size>=6 && hci_event_disconnection_complete_get_connection_handle(p)==s.connection_){s.finish_disconnect();return;}
+    if(s.secure_ && !s.revoked_ && s.state_==CALC_BLE_CLIENT_CONNECTING && !s.connecting_ &&
+       s.connection_!=HCI_CON_HANDLE_INVALID && p[0]==SM_EVENT_REENCRYPTION_COMPLETE &&
+       size>=12 && sm_event_reencryption_complete_get_handle(p)==s.connection_){
+        bt::Address identity{};
+        if(!s.manager_.receiver_at(sm_le_device_index(s.connection_),identity) || identity!=d.target ||
+           sm_event_reencryption_complete_get_status(p) ||
+           !gap_secure_connection(s.connection_) || gap_encryption_key_size(s.connection_)!=16){s.fail(CALC_ERROR_PERMISSION_DENIED);return;}
+        s.disarm();s.state_=CALC_BLE_CLIENT_CONNECTED;s.push(event(CALC_BLE_CLIENT_LINK,s.state_));
+    }
+    if(p[0]==HCI_EVENT_DISCONNECTION_COMPLETE && size>=6 && hci_event_disconnection_complete_get_connection_handle(p)==s.connection_){
+        if(s.secure_)std::printf("receiver disconnected reason=%u state=%u local_close=%u\n",
+            static_cast<unsigned>(p[5]),static_cast<unsigned>(s.state_),static_cast<unsigned>(s.revoked_));
+        s.finish_disconnect();return;
+    }
     if(s.revoked_ || s.state_!=CALC_BLE_CLIENT_CONNECTED || size<4 || little_endian_read_16(p,2)!=s.connection_)return;
     if(p[0]==GATT_EVENT_QUERY_COMPLETE && size>=9){s.complete(gatt_event_query_complete_get_att_status(p));return;}
     if(p[0]==GATT_EVENT_SERVICE_QUERY_RESULT && size>=28 && s.pending_ && d.request.operation==CALC_BLE_CLIENT_SERVICES){

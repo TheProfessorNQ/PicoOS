@@ -7,14 +7,15 @@ struct Motion { std::uint32_t buttons{};std::int32_t x{},y{}; };
 class MouseMode {
 public:
     bool active()const{return active_;}
-    void reset(){active_=toggle_held_=dirty_=false;held_=blocked_=0;next_=started_=0;}
+    void start(){active_=true;}
+    void reset(){active_=toggle_held_=dirty_=initial_step_=false;held_=blocked_=0;next_=started_=0;}
     // Process before keyboard mapping: consume Ctrl+] and its TEXT/UP/repeat.
     bool toggle(const CalcInputEvent& e){
         if(e.key!=CALC_KEY_NONE || e.codepoint!=']')return false;
         if(e.type==CALC_INPUT_EVENT_KEY_UP){const bool consumed=toggle_held_;toggle_held_=false;return consumed;}
         if(toggle_held_)return true;
         if(e.type!=CALC_INPUT_EVENT_KEY_DOWN || !(e.modifiers&CALC_INPUT_MODIFIER_CONTROL))return false;
-        toggle_held_=true;active_=!active_;blocked_=held_;dirty_=false;next_=started_=0;
+        toggle_held_=true;active_=!active_;blocked_=held_;dirty_=initial_step_=false;next_=started_=0;
         return true;
     }
     // Track physical mouse keys in either mode; blocked keys need a fresh press
@@ -27,15 +28,18 @@ public:
         if(e.type==CALC_INPUT_EVENT_KEY_UP){held_&=~bit;blocked_&=~bit;}
         else held_|=bit;
         if(active_ && !was_blocked && held_!=previous){
-            dirty_=true;
+            if(bit&15U){
+                if(e.type==CALC_INPUT_EVENT_KEY_DOWN)initial_step_=true;
+            }else dirty_=true;
             if(!(previous&15) && (held_&15)){started_=now;next_=now;}
         }
         return was_blocked;
     }
-    bool poll(std::uint64_t now,Motion& out){
+    bool poll(std::uint64_t now,Motion& out,bool allow_repeat=true){
         if(!active_)return false;
         const auto held=held_&~blocked_;
-        const bool moving=(held&15)!=0 && now>=next_;
+        const bool moving=(held&15)!=0 && (initial_step_ || (allow_repeat && now>=next_));
+        initial_step_=false;
         if(!dirty_ && !moving)return false;
         out={};out.buttons=((held&16)?1u:0u)|((held&32)?2u:0u);
         if(moving){
@@ -52,7 +56,7 @@ private:
             case CALC_KEY_LEFT:return 4;case CALC_KEY_RIGHT:return 8;
             case CALC_KEY_CONFIRM:return 16;case CALC_KEY_ALT:return 32;default:return 0;}
     }
-    bool active_{},toggle_held_{},dirty_{};
+    bool active_{},toggle_held_{},dirty_{},initial_step_{};
     std::uint32_t held_{},blocked_{};
     std::uint64_t next_{},started_{};
 };

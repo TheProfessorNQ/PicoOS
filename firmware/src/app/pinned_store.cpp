@@ -63,7 +63,7 @@ const FlashStoreEntry& slot_entry(const FlashStoreTable& table,
 PinnedRecord pinned_record(const FlashStoreEntry& entry, const std::uint32_t slot) {
     return {slot, entry.block_count, entry.payload_size, entry.entry_offset,
             entry.abi_version, entry.xip_address, entry.application_id,
-            entry.package_digest, entry.payload_digest};
+            entry.package_digest, entry.payload_digest, entry.launch_tag};
 }
 
 bool records_match(const FlashStoreEntry& record, const PinnedInstallRequest& request,
@@ -178,6 +178,48 @@ bool find_matching_pin(
     return false;
 }
 
+bool LaunchPin::lookup(void* context, const capp::PackageSource source,
+                       const capp::ValidatedPackage& package, capp::Sha256Digest& executable) {
+    auto& pin=*static_cast<LaunchPin*>(context);
+    const auto state=load_flash_store(pin.storage);
+    if (state.result!=FlashStoreLoadResult::valid) return false;
+    capp::PinLaunchTag tag{};
+    bool computed=false;
+    for (std::size_t i=1; i<state.table.entries.size(); ++i) {
+        const auto& entry=state.table.entries[i];
+        if (entry.kind!=FlashStoreEntryKind::pinned || entry.application_id!=package.application_id ||
+            entry.entry_offset!=package.entry_offset || entry.abi_version!=pin.abi) continue;
+        pin.candidate=true;
+        if (entry.launch_tag==capp::PinLaunchTag{}) continue;
+        if (!computed && !capp::compute_pin_launch_tag(source,package,tag)) return false;
+        computed=true;
+        if (entry.launch_tag!=tag) continue;
+        capp::Sha256Digest installed{};
+        if (!hash_payload(pin.storage,entry,installed) || installed!=entry.payload_digest) continue;
+        pin.record=pinned_record(entry,static_cast<std::uint32_t>(i-1));
+        executable=entry.package_digest;
+        pin.matched=true;
+        return true;
+    }
+    return false;
+}
+
+bool pinned_source_matches(const CacheSource source,const PinnedRecord& pin) {
+    capp::Sha256Digest digest{};
+    return source.read && source.size==pin.payload_size && hash_source(source,digest) && digest==pin.payload_digest;
+}
+
+bool refresh_pin_tag(const CacheStorage storage,const PinnedRecord& pin,const capp::PinLaunchTag& tag) {
+    auto state=load_flash_store(storage);
+    if (state.result!=FlashStoreLoadResult::valid || pin.slot>=pinned_slot_count) return false;
+    auto& entry=slot_entry(state.table,pin.slot);
+    if (entry.kind!=FlashStoreEntryKind::pinned || entry.xip_address!=pin.xip_address ||
+        entry.application_id!=pin.application_id || entry.package_digest!=pin.package_digest ||
+        entry.payload_digest!=pin.payload_digest) return false;
+    entry.launch_tag=tag;
+    return commit_flash_store(storage,state);
+}
+
 PinnedInstallPlan plan_pinned_install(const CacheStorage storage,
                                       const std::uint32_t slot,
                                       const std::uint32_t payload_size) {
@@ -243,8 +285,13 @@ PinnedStoreResult install_pinned(const CacheStorage storage,
     FlashStoreEntry& exact = slot_entry(state.table, request.slot);
     if (records_match(exact, request, plan, source_digest)) {
         capp::Sha256Digest installed{};
-        if (hash_payload(storage, exact, installed) && installed == source_digest)
+        if (hash_payload(storage, exact, installed) && installed == source_digest) {
+            if (exact.launch_tag!=request.launch_tag) {
+                exact.launch_tag=request.launch_tag;
+                if (!commit_flash_store(storage,state)) return PinnedStoreResult::storage_error;
+            }
             return PinnedStoreResult::reused;
+        }
     }
 
     bool table_changed = false;
@@ -295,6 +342,7 @@ PinnedStoreResult install_pinned(const CacheStorage storage,
     committed.application_id = request.application_id;
     committed.package_digest = request.package_digest;
     committed.payload_digest = source_digest;
+    committed.launch_tag = request.launch_tag;
     slot_entry(state.table, request.slot) = committed;
     if (!commit_flash_store(storage, state)) return PinnedStoreResult::storage_error;
 

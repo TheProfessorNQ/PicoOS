@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -21,6 +22,8 @@ std::map<std::string, std::vector<Entry>> directories;
 std::uint64_t ticks{}, last_progress{}, longest_gap{};
 unsigned reports{};
 bool read_failure{};
+std::uint64_t sd_bytes_read{};
+std::uint32_t forbidden_start{}, forbidden_end{};
 void require(bool ok, const char* message) {
     if (!ok) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
@@ -123,9 +126,12 @@ FRESULT f_lseek(FIL* file, FSIZE_t offset) { file->offset = offset; return FR_OK
 FRESULT f_read(FIL* file, void* output, UINT count, UINT* read) {
     ticks += 50U; *read = 0;
     if (read_failure) return FR_DISK_ERR;
+    if (forbidden_end && file->offset < forbidden_end && file->offset + count > forbidden_start)
+        return FR_DISK_ERR;
     const auto& bytes = *static_cast<const Bytes*>(file->bytes);
     if (file->offset > bytes.size()) return FR_DISK_ERR;
     *read = static_cast<UINT>(std::min<std::size_t>(count, bytes.size() - file->offset));
+    sd_bytes_read+=*read;
     std::memcpy(output, bytes.data() + file->offset, *read);
     file->offset += *read; return FR_OK;
 }
@@ -144,7 +150,7 @@ FRESULT f_readdir(DIR* directory, FILINFO* info) {
     info->fattrib = entry.directory ? AM_DIR : 0U; return FR_OK;
 }
 
-int main() {
+int main(int argc,char** argv) {
     calc::app::PackageFile launch_file;
     using namespace calc::app;
     const WorkProgress progress{nullptr, completed};
@@ -216,6 +222,64 @@ int main() {
                 prepared.placement == calc::capp::ApplicationPlacement::pinned_xip,
                 "base runs from its verified pin");
         const auto old_package = prepared.package;
+        if (argc==2) {
+            std::ifstream input(argv[1],std::ios::binary);
+            require(input.good(),"open supplied built package");
+            const char* path="0:/measurement.capp";
+            files[path].assign(std::istreambuf_iterator<char>(input),{});
+            Flash measured;
+            sd_bytes_read=0;
+            const auto normal=refresh_loader.prepare(launch_file,path,measured.storage(),memory,CALC_ABI_VERSION);
+            require(normal.status==PrepareStatus::ready,"unpin measurement launch");
+            const auto unpinned_bytes=sd_bytes_read;
+            require(refresh_loader.pin(path,0,measured.storage(),CALC_ABI_VERSION).status==PinStatus::ready,"pin measured package");
+            sd_bytes_read=0;
+            const auto pinned=refresh_loader.prepare(launch_file,path,measured.storage(),memory,CALC_ABI_VERSION);
+            require(pinned.placement==calc::capp::ApplicationPlacement::pinned_xip && pinned.status==PrepareStatus::ready,
+                    "pinned measurement launch");
+            std::cout<<"Loader SD bytes: unpinned="<<unpinned_bytes<<" pinned="<<sd_bytes_read<<"\n";
+        }
+        const auto& image=*std::find_if(old_package.segments.begin(),old_package.segments.end(),
+            [](const auto& s){return s.type==CALC_CAPP_SEGMENT_XIP_IMAGE;});
+        forbidden_start=image.file_offset;forbidden_end=image.file_offset+image.file_size;
+        const auto before_fast_launch=refresh_flash.mutations;
+        prepared=refresh_loader.prepare(launch_file,"0:/refresh.capp",refresh_flash.storage(),memory,CALC_ABI_VERSION);
+        require(prepared.status==PrepareStatus::ready && prepared.placement==calc::capp::ApplicationPlacement::pinned_xip &&
+                refresh_flash.mutations==before_fast_launch,"matching pin launches without any read of SD code or flash write");
+        forbidden_end=0;
+        const auto& data=*std::find_if(old_package.segments.begin(),old_package.segments.end(),
+            [](const auto& s){return s.type==CALC_CAPP_SEGMENT_DATA;});
+        files["0:/refresh.capp"][data.file_offset]^=1;
+        prepared=refresh_loader.prepare(launch_file,"0:/refresh.capp",refresh_flash.storage(),memory,CALC_ABI_VERSION);
+        require(prepared.status==PrepareStatus::package_error,"altered SD initializer with old trailer rejected");
+        files["0:/refresh.capp"]=base;
+        require(refresh_pin_tag(refresh_flash.storage(),old_pin.record,{}),"simulate a pre-upgrade pin");
+        prepared=refresh_loader.prepare(launch_file,"0:/refresh.capp",refresh_flash.storage(),memory,CALC_ABI_VERSION);
+        require(prepared.placement==calc::capp::ApplicationPlacement::pinned_xip &&
+                inspect_pinned_slot(refresh_flash.storage(),0).record.launch_tag!=calc::capp::PinLaunchTag{},
+                "old pin gains its tag on first verified launch");
+        {
+            Flash resource_flash;
+            const char* path="0:/resource.capp";
+            files[path]=calc::capp::create_resource_fixture(error);
+            require(refresh_loader.pin(path,0,resource_flash.storage(),CALC_ABI_VERSION).status==PinStatus::ready,
+                    "install resource-bearing hybrid pin");
+            auto hybrid=refresh_loader.prepare(launch_file,path,resource_flash.storage(),memory,CALC_ABI_VERSION);
+            const auto verify_skipped_range=[&](std::uint32_t offset,std::uint32_t length){
+                forbidden_start=offset;forbidden_end=offset+length;
+                const auto run=refresh_loader.prepare(launch_file,path,resource_flash.storage(),memory,CALC_ABI_VERSION);
+                forbidden_end=0;
+                require(run.status==PrepareStatus::ready && run.placement==calc::capp::ApplicationPlacement::pinned_xip,
+                        "pinned hybrid skips both SD code images and resource payload");
+            };
+            for(const auto& s:hybrid.package.segments)
+                if(s.type==CALC_CAPP_SEGMENT_XIP_IMAGE || s.type==CALC_CAPP_SEGMENT_SRAM_IMAGE)
+                    verify_skipped_range(s.file_offset,s.file_size);
+            verify_skipped_range(hybrid.package.resource_payload_offset,hybrid.package.hash_offset-hybrid.package.resource_payload_offset);
+            files[path][hybrid.package.resource_payload_offset-1]^=1;
+            require(refresh_loader.prepare(launch_file,path,resource_flash.storage(),memory,CALC_ABI_VERSION).status==
+                    PrepareStatus::package_error,"altered resource digest index rejected on pinned launch");
+        }
         files["0:/refresh.capp"] = update;
         prepared = refresh_loader.prepare(launch_file, "0:/refresh.capp", refresh_flash.storage(), memory, CALC_ABI_VERSION);
         require(prepared.status == PrepareStatus::ready && prepared.placement == calc::capp::ApplicationPlacement::xip &&

@@ -88,7 +88,7 @@
     "arduino_cli": {
       "version": "1.5.1",
       "commit": "01f3d4f2b",
-      "purpose": "Build-only command-line frontend for the separate PicoCalc STM32 controller firmware; never installed on the Calc or linked into PicoOS applications",
+      "purpose": "Host frontend for the separate keyboard controller and Raytac USB receiver firmware",
       "archive_url": "https://github.com/arduino/arduino-cli/releases/download/v1.5.1/arduino-cli_1.5.1_Windows_64bit.zip",
       "archive_sha256": "FABE42E0EB04D00E776A66178299FF95A46C623DBC260F997E58FD514853DD40",
       "install_directory": ".deps/arduino-cli-1.5.1",
@@ -96,6 +96,15 @@
       "data_directory": ".deps/arduino-data",
       "user_directory": ".deps/arduino-user",
       "downloads_directory": ".downloads/arduino-staging"
+    },
+    "keyboard_receiver_core": {
+      "version": "1.7.0",
+      "package": "adafruit:nrf52",
+      "fqbn": "adafruit:nrf52:mdbt50qrx",
+      "board_manager_url": "https://adafruit.github.io/arduino-board-index/package_adafruit_index.json",
+      "archive_url": "https://adafruit.github.io/arduino-board-index/boards/adafruit-nrf52-1.7.0.tar.bz2",
+      "archive_sha256": "3FAD7190534CAC0A2F89381E812B471FA7BB631C0AC76B3F3FF4B71EE9E7C9A5",
+      "softdevice": "S140 6.1.1"
     },
     "stm32_arduino_core": {
       "version": "2.10.0",

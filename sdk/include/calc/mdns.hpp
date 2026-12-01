@@ -25,6 +25,7 @@ enum class DecodeError {
 };
 
 inline constexpr std::size_t maximum_records = 48U;
+inline constexpr std::size_t maximum_ipv4_udp_payload = 1472U;
 inline constexpr std::size_t maximum_name_bytes = 128U;
 inline constexpr std::size_t maximum_text_bytes = 384U;
 
@@ -56,6 +57,11 @@ private:
     std::array<Record, maximum_records> records_{};
     std::size_t count_{};
 };
+
+using RecordVisitor = DecodeError (*)(void*, const Record&);
+// Decode without allocating the printer service's multi-packet RecordSet.
+[[nodiscard]] DecodeError visit_response(std::span<const std::uint8_t> packet,
+                                         void* context, RecordVisitor visitor);
 
 [[nodiscard]] bool equal_name(std::string_view left, std::string_view right);
 

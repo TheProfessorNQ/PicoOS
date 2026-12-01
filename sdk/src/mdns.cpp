@@ -123,6 +123,12 @@ DecodeError RecordSet::append(const Record& value) {
 }
 
 DecodeError RecordSet::append_response(const std::span<const std::uint8_t> packet) {
+    return visit_response(packet,this,[](void* context,const Record& value) {
+        return static_cast<RecordSet*>(context)->append(value);
+    });
+}
+
+DecodeError visit_response(const std::span<const std::uint8_t> packet,void* context,RecordVisitor visitor) {
     if (packet.size() < 12U) return DecodeError::truncated;
     const std::uint16_t flags = read_u16(packet, 2U);
     if ((flags & 0x8000U) == 0U) return DecodeError::not_response;
@@ -192,8 +198,8 @@ DecodeError RecordSet::append_response(const std::span<const std::uint8_t> packe
             retained = false;
         }
         offset = data_end;
-        if (retained) {
-            const DecodeError result = append(value);
+        if (retained && visitor) {
+            const DecodeError result = visitor(context,value);
             if (result != DecodeError::none) return result;
         }
     }

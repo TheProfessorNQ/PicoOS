@@ -14,12 +14,6 @@ namespace {
 namespace bt = calc::bluetooth;
 namespace hid = bt::hid;
 std::uint32_t now() { return to_ms_since_boot(get_absolute_time()); }
-std::uint8_t advertisement[]{
-    2, BLUETOOTH_DATA_TYPE_FLAGS, 6,
-    3, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, 0x12, 0x18,
-    16, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME,
-    'P','i','c','o','O','S',' ','K','e','y','b','o','a','r','d'
-};
 }
 HidTransport* HidTransport::instance_{};
 
@@ -118,7 +112,7 @@ bool HidTransport::initialize() {
     hci_add_event_handler(&hci_);sm_add_event_handler(&sm_);
     initialized_=true;
     manager_.host_profile_ready_=true;
-    manager_.prepare_host_profile_=[](){attribute_identity("PicoOS Keyboard",0x03c1);gap_scan_response_set_data(0,nullptr);};
+    manager_.prepare_host_profile_=[](){attribute_identity("PicoOS Keyboard",Manager::keyboard_appearance);gap_scan_response_set_data(0,nullptr);};
     return true;
 }
 
@@ -152,7 +146,7 @@ bt::Result HidTransport::select(bt::PeerHandle peer, bt::SessionHandle& result) 
     // Filter both scan and connection requests to the selected bonded identity.
     // Privacy-address resolution remains a required counterpart hardware check.
     gap_advertisements_set_params(0x60,0xa0,0,0,unused,7,3);
-    gap_advertisements_set_data(sizeof(advertisement),advertisement);
+    Manager::set_keyboard_advertising_data();
     advertising_=true;gap_advertisements_enable(1);
     result=session;
     return bt::Result::ok;

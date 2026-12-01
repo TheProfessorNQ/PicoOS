@@ -1,6 +1,7 @@
 #include <calc/input_policy.hpp>
 
 #include <algorithm>
+#include <string_view>
 
 namespace calc::input {
 namespace {
@@ -8,9 +9,16 @@ namespace {
 constexpr std::uint32_t sticky_mask =
     CALC_INPUT_MODIFIER_SHIFT | CALC_INPUT_MODIFIER_ALT;
 
+constexpr std::string_view base_symbols = "1234567890-=[]\\;',./`";
+constexpr std::string_view shifted_symbols = "!@#$%^&*()_+{}|:\"<>?~";
+static_assert(base_symbols.size() == shifted_symbols.size());
+
 // The stock controller can change the emitted code when Shift is released
 // before the ordinary key. Track the shared physical key for both labels.
 std::uint8_t physical_key(const std::uint8_t code) {
+    if (code >= 'A' && code <= 'Z') return static_cast<std::uint8_t>(code - 'A' + 'a');
+    const auto symbol = shifted_symbols.find(static_cast<char>(code));
+    if (symbol != shifted_symbols.npos) return static_cast<std::uint8_t>(base_symbols[symbol]);
     switch (code) {
         case raw_home: return raw_tab;
         case raw_end: return raw_delete;
@@ -235,31 +243,12 @@ std::uint8_t Policy::apply_shift(const std::uint8_t code,
     constexpr std::array shifted_functions{raw_f6, raw_f7, raw_f8, raw_f9, raw_f10};
     if (code >= raw_f1 && code <= raw_f5) return shifted_functions[code - raw_f1];
     if (code >= 'a' && code <= 'z') return static_cast<std::uint8_t>(code - 'a' + 'A');
+    const auto symbol = base_symbols.find(static_cast<char>(code));
+    if (symbol != base_symbols.npos) return static_cast<std::uint8_t>(shifted_symbols[symbol]);
     switch (code) {
         case raw_tab: return raw_home;
         case raw_delete: return raw_end;
         case raw_escape: return raw_break;
-        case '1': return '!';
-        case '2': return '@';
-        case '3': return '#';
-        case '4': return '$';
-        case '5': return '%';
-        case '6': return '^';
-        case '7': return '&';
-        case '8': return '*';
-        case '9': return '(';
-        case '0': return ')';
-        case '-': return '_';
-        case '=': return '+';
-        case '[': return '{';
-        case ']': return '}';
-        case '\\': return '|';
-        case ';': return ':';
-        case '\'': return '"';
-        case ',': return '<';
-        case '.': return '>';
-        case '/': return '?';
-        case '`': return '~';
         default: return code;
     }
 }

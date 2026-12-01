@@ -1,7 +1,11 @@
 #include "app/bluetooth_client.hpp"
+#include "../../apps/usb-keyboard/src/receiver.hpp"
+#include "../../apps/usb-keyboard/src/mouse_mode.hpp"
 #include "bluetooth_stubs/radio_fixture.hpp"
 #include <ble/core.h>
 #include <span>
+constexpr unsigned BLE_GATT_STATUS_SUCCESS=0, NRF_SUCCESS=0;
+#include "../../accessories/keyboard-receiver/receiver/write_reply.h"
 namespace {
 btstack_packet_handler_t query{};
 btstack_context_callback_registration_t* waiting_write{};
@@ -14,11 +18,34 @@ std::uint8_t query_error{};
 void connected_client(){std::vector<std::uint8_t> p(36);p[0]=HCI_EVENT_META_GAP;p[2]=GAP_SUBEVENT_LE_CONNECTION_COMPLETE;p[4]=42;p[8]=1;event(p);}
 void response(std::vector<std::uint8_t> p){p[1]=static_cast<std::uint8_t>(p.size()-2);require(query!=nullptr,"pending query callback");query(HCI_EVENT_PACKET,0,p.data(),static_cast<std::uint16_t>(p.size()));}
 void complete(std::uint8_t error=0){response({GATT_EVENT_QUERY_COMPLETE,0,42,0,0,0,0,0,error});}
+// Model S140's write authorization contract at the far end of the retained
+// GATT request. The Calc advances its queue only after a valid ATT reply.
+void receiver_reply(std::uint8_t att_status=0, bool stack_fails=false){
+    struct Request{uint16_t offset,len;const uint8_t* data;} request{0,retained_size,retained};
+    struct Reply{
+        struct{struct{uint16_t gatt_status;unsigned update;uint16_t offset,len;const uint8_t* p_data;} write;} params;
+    } reply{};
+    reply.params.write.gatt_status=att_status;
+    bool aborted=false;
+    auto authorize=[&](uint16_t link,const Reply* result){
+        const auto& w=result->params.write;
+        require(link==42 && w.update && w.gatt_status==att_status,"S140 write authorization");
+        if(!att_status)require(!w.offset && w.len==retained_size && w.p_data==retained,"accepted report supplied to S140");
+        else require(!w.len && !w.p_data,"busy report isn't committed");
+        if(!stack_fails)complete(att_status);
+        return stack_fails?1U:0U;
+    };
+    finishReceiverWrite(42,request,reply,authorize,[&](uint16_t link){aborted=link==42;});
+    require(aborted==stack_fails,"failed authorization triggers receiver release and disconnect");
+}
 void value(std::uint8_t kind,std::uint16_t handle,std::span<const std::uint8_t> bytes){
     std::vector<std::uint8_t> p(12+bytes.size());p[0]=kind;p[2]=42;little_endian_store_16(p.data(),8,handle);little_endian_store_16(p.data(),10,static_cast<std::uint16_t>(bytes.size()));std::copy(bytes.begin(),bytes.end(),p.begin()+12);response(p);
 }
 }
 extern "C" {
+bool gap_authenticated(hci_con_handle_t){return valid_security;}
+bool gap_secure_connection(hci_con_handle_t){return valid_security;}
+std::uint8_t gap_encryption_key_size(hci_con_handle_t){return valid_security?16:0;}
 void gatt_client_init(){}
 void gatt_client_mtu_enable_auto_negotiation(std::uint8_t enabled){require(!enabled,"bounded default MTU");}
 void btstack_run_loop_set_timer(btstack_timer_source_t*,std::uint32_t){}
@@ -84,6 +111,65 @@ int main(){
     require(api->open(ctx,1,target.token,&session)==CALC_OK,"cancel connecting");client.app_exit();require(api->status(ctx,session,&state)==CALC_ERROR_INVALID_STATE && !manager.claim_profile(),"cancel revokes immediately");
     connected_client();require(!manager.claim_profile(),"late connection disconnected before release");drop();
     require(manager.claim_profile(),"cleanup complete");manager.release_profile();
+    require(api->peer(ctx,2,0,&target)==CALC_ERROR_NOT_FOUND,"regular peers excluded from receiver list");
+    require(manager.start_scan(),"scan for receiver");
+    bt::ScanHandle sighting{};
+    require(manager.model().observe({address,0,bt::Transport::low_energy,bt::Profile::none,"PicoKey-ABCDEF01",-35},sighting)==bt::Result::ok,"observe receiver");
+    require(manager.pair_receiver(sighting),"button pairing");connected_client();
+    std::vector<uint8_t> consent(12);consent[0]=SM_EVENT_JUST_WORKS_REQUEST;consent[2]=42;consent[11]=1;event(consent,true);
+    mitm=false;paired();drop();
+    require(api->peer(ctx,2,0,&target)==CALC_OK && std::string_view(target.name)=="PicoKey-ABCDEF01","receiver list after enrollment");
+    require(api->open(ctx,2,target.token,&session)==CALC_OK,"open saved secure peer");
+    connected_client();
+    require(api->status(ctx,session,&state)==CALC_OK && state==CALC_BLE_CLIENT_CONNECTING,"link awaits encrypted bond");
+    require(api->request(ctx,session,&r)==CALC_ERROR_INVALID_STATE,"GATT blocked during authentication");
+    std::vector<std::uint8_t> encrypted(12);encrypted[0]=SM_EVENT_REENCRYPTION_COMPLETE;encrypted[2]=42;
+    event(encrypted,true);next(CALC_BLE_CLIENT_LINK);
+    valid_security=false;
+    require(api->request(ctx,session,&r)==CALC_ERROR_PERMISSION_DENIED,"reject lost encryption");
+    client.app_exit();drop();valid_security=true;
+    keyboard_app::Receiver receiver(&root);
+    require(receiver.open(target.token,&session)==CALC_OK,"receiver opens saved link");
+    connected_client();event(encrypted,true);
+    require(receiver.poll(1)==CALC_OK && !receiver.ready(),"start receiver service lookup");
+    const std::array<std::uint8_t,16> uuid{0x41,0xb4,0x92,0x27,0x72,0x0e,0x4d,0xa1,0xbf,0x48,0x35,0xda,1,0,0x9c,0xb5};
+    std::copy(uuid.begin(),uuid.end(),service.begin()+12);service[10]=20;response(service);complete();
+    require(receiver.poll(2)==CALC_OK && !receiver.ready(),"receiver requests characteristic");
+    std::copy(uuid.begin(),uuid.end(),characteristic.begin()+16);characteristic[28]=2;
+    response(characteristic);complete();require(receiver.poll(3)==CALC_OK && receiver.ready(),"receiver protocol matched");
+    CalcKeyboardReport key{};key.modifiers=2;key.keys[0]=23; // Shift+T
+    require(receiver.keyboard(key)==CALC_OK && receiver.keyboard({})==CALC_OK && receiver.mouse(1,-3,5)==CALC_OK,"queue press, release, mouse");
+    require(receiver.poll(4)==CALC_OK && retained_size==9 && retained[0]==1 && retained[1]==2 && retained[3]==23,"first report is Shift+T");
+    receiver_reply(0x11);require(receiver.poll(5)==CALC_OK && retained[1]==2 && retained[3]==23,"busy USB retries same report");
+    receiver_reply();require(receiver.poll(6)==CALC_OK && retained_size==9 && std::all_of(retained+1,retained+9,[](auto byte){return byte==0;}),"then release Shift and all keys");
+    receiver_reply();require(receiver.poll(7)==CALC_OK && retained_size==5 && retained[0]==2 && retained[1]==1 && retained[2]==253 && retained[3]==5,"relative USB mouse report");
+    receiver_reply();require(receiver.poll(8)==CALC_OK,"mouse acknowledged");
+    keyboard_app::MouseMode mode;
+    CalcInputEvent toggle{sizeof(toggle),CALC_INPUT_EVENT_KEY_DOWN,CALC_KEY_NONE,CALC_INPUT_MODIFIER_CONTROL,']',0};
+    require(mode.toggle(toggle),"enter receiver mouse mode");
+    CalcInputEvent arrow{sizeof(arrow),CALC_INPUT_EVENT_KEY_DOWN,CALC_KEY_RIGHT,0,0,0};
+    mode.event(arrow,100);
+    keyboard_app::Motion motion{};
+    require(mode.poll(100,motion,receiver.ready_for_motion()) && motion.x>0 &&
+        receiver.mouse(0,static_cast<int8_t>(motion.x),0)==CALC_OK && retained_size==5 && retained[2]>0,
+        "initial motion submitted immediately");
+    for(unsigned i=1;i<=50;++i)
+        require(!mode.poll(100+20000*i,motion,receiver.ready_for_motion()),"slow receiver must not queue arrow repeats");
+    auto button=arrow;button.key=CALC_KEY_CONFIRM;
+    mode.event(button,1000200);
+    require(mode.poll(1000200,motion,receiver.ready_for_motion()) && motion.buttons==1 && !motion.x &&
+        receiver.mouse(1,0,0)==CALC_OK,"press while busy preserves button without queued motion");
+    button.type=arrow.type=CALC_INPUT_EVENT_KEY_UP;
+    mode.event(arrow,1000300);mode.event(button,1000301);
+    require(mode.poll(1000301,motion,receiver.ready_for_motion()) && !motion.buttons && !motion.x &&
+        receiver.mouse(0,0,0)==CALC_OK,"release while busy");
+    receiver_reply();require(receiver.poll(1000400)==CALC_OK && retained[1]==1 && !retained[2],"click follows last movement");
+    receiver_reply();require(receiver.poll(1000500)==CALC_OK && !retained[1] && !retained[2],"button released without drift");
+    receiver_reply();require(receiver.poll(1000600)==CALC_OK && receiver.ready_for_motion() &&
+        !mode.poll(1000600,motion,true),"no stored movement after release");
+    require(receiver.keyboard(key)==CALC_OK && retained_size==9,"new press immediately submitted after mouse");
+    receiver_reply(0,true);receiver.close();drop();
+    require(api->peer(ctx,1,0,&target)==CALC_OK,"restore regular saved target");
     require(api->open(ctx,1,target.token,&session)==CALC_OK,"cancel watchdog setup");client.app_exit();
     auto* cleanup_timer=timer;timer=nullptr;cleanup_timer->process(cleanup_timer);
     require(power_off>0 && !manager.claim_profile(),"stalled cancellation powers off without prematurely releasing ownership");

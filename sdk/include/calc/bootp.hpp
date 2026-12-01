@@ -41,7 +41,9 @@ inline bool valid(const Assignment& a,const Ip& server){
        !(number(a.gateway)&host) || (number(a.gateway)&host)==host || a.gateway==a.ip))return false;
     return a.dns==Ip{} || unicast(a.dns);
 }
-inline bool parse(std::span<const std::uint8_t> b,Request& out){
+inline bool parse(std::span<const std::uint8_t> b,Request& out,
+                  std::span<char> hostname={}){
+    if(!hostname.empty()) hostname.front()=0;
     if(b.size()<236 || b.size()>CALC_UDP_MAX_DATAGRAM || b[0]!=1 || b[1]!=1 || b[2]!=6 || b[3]!=0)return false;
     // Direct local commissioning only, never serve a relay or multicast MAC.
     if((b[28]&1) || std::all_of(b.begin()+28,b.begin()+34,[](auto v){return v==0;}) ||
@@ -55,6 +57,10 @@ inline bool parse(std::span<const std::uint8_t> b,Request& out){
         const auto code=b[p++];if(code==255){ended=true;break;}if(code==0)continue;
         if(p>=b.size())return false;
         const auto n=b[p++];if(n>b.size()-p)return false;
+        if(code==12 && n && n<hostname.size() &&
+           std::all_of(b.begin()+p,b.begin()+p+n,[](auto c){return c>=33 && c<=126;})){
+            std::copy_n(b.begin()+p,n,hostname.begin());hostname[n]=0;
+        }
         if(code==53){if(type_seen || n!=1)return false;type_seen=true;r.type=b[p];}
         if(code==50){if(r.has_requested || n!=4)return false;r.has_requested=true;std::copy_n(b.begin()+p,4,r.requested.begin());}
         if(code==54){if(r.has_server || n!=4)return false;r.has_server=true;std::copy_n(b.begin()+p,4,r.server.begin());}

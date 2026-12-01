@@ -35,7 +35,8 @@ public:
 
     [[nodiscard]] PackageOpenResult open(const char* path, std::uint32_t shell_abi_version,
                                          WorkProgress progress = {},
-                                         capp::ValidationScope scope = capp::ValidationScope::launch);
+                                         capp::ValidationScope scope = capp::ValidationScope::launch,
+                                         capp::PinLaunchLookup pin = {});
     // Failed FAT closure retains the object so a caller can retry or fail closed.
     bool close();
     void finish_loading() { progress_ = {}; }

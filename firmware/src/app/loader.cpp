@@ -146,7 +146,9 @@ PrepareResult Loader::prepare(PackageFile& file, const char* path, const CacheSt
                               const WorkProgress progress) {
     ProgressStorage tracked(original_storage, progress);
     const auto storage = tracked.storage();
-    const PackageOpenResult opened = file.open(path, shell_abi_version, progress);
+    LaunchPin pin_lookup{storage,shell_abi_version};
+    const PackageOpenResult opened = file.open(path, shell_abi_version, progress,
+        capp::ValidationScope::launch,{&pin_lookup,LaunchPin::lookup});
     if (opened.status != PackageOpenStatus::ready) {
         return {PrepareStatus::package_error, opened, CacheInstallResult::invalid_argument,
                 capp::ApplicationMemoryError::invalid_layout, {},
@@ -155,10 +157,19 @@ PrepareResult Loader::prepare(PackageFile& file, const char* path, const CacheSt
     const auto& package = file.package();
     if (expected_digest != nullptr && package.package_digest != *expected_digest)
         return {PrepareStatus::fixture_mismatch, opened};
-    PinnedRecord pin{};
-    const bool pinned = package.format_minor >= 2U &&
-        find_matching_pin(storage, package.application_id, package.executable_digest,
-                          shell_abi_version, package.entry_offset, pin, true);
+    auto& pin=pin_lookup.record;
+    bool pinned=pin_lookup.matched;
+    if (!pinned && pin_lookup.candidate &&
+        find_matching_pin(storage,package.application_id,package.executable_digest,
+                          shell_abi_version,package.entry_offset,pin,true)) {
+        // Earlier pins have no launch tag. A resource-only update can also
+        // match the code. Verify the relocated image before binding this package.
+        const auto relocated=file.relocated_xip_source(pin.xip_address);
+        pinned=pinned_source_matches(relocated,pin);
+        capp::PinLaunchTag tag{};
+        if (pinned && capp::compute_pin_launch_tag(file.package_source(),package,tag))
+            static_cast<void>(refresh_pin_tag(storage,pin,tag));
+    }
     const auto placement = pinned ? capp::ApplicationPlacement::pinned_xip
         : package.execution_model == CALC_CAPP_EXECUTION_HYBRID_V0
             ? capp::ApplicationPlacement::sram : capp::ApplicationPlacement::xip;
@@ -222,9 +233,11 @@ PinResult Loader::pin(const char* path, const std::uint32_t slot,
         return {PinStatus::store_error, opened, plan.result};
     }
     const CacheSource source = file.relocated_xip_source(plan.xip_address);
-    const PinnedInstallRequest request{
+    PinnedInstallRequest request{
         slot, plan.xip_address, package.application_id, package.executable_digest,
         package.entry_offset, shell_abi_version, source};
+    if (!capp::compute_pin_launch_tag(file.package_source(),package,request.launch_tag))
+        return {PinStatus::store_error,opened,PinnedStoreResult::source_error};
     const PinnedStoreResult installed = install_pinned(storage, request);
     const bool ready = installed == PinnedStoreResult::installed ||
                        installed == PinnedStoreResult::reused;
@@ -334,10 +347,13 @@ CompactResult Loader::compact_pins(const char* app_root,
                     static_cast<unsigned long>(source_info.record.xip_address),
                     static_cast<unsigned long>(plan.xip_address));
         const auto& package = file.package();
-        const PinnedInstallRequest request{
+        PinnedInstallRequest request{
             slot, plan.xip_address, package.application_id,
             package.executable_digest, package.entry_offset,
             shell_abi_version, relocated};
+        if (!capp::compute_pin_launch_tag(file.package_source(),package,request.launch_tag)) {
+            result.status=CompactStatus::install_failed;result.failed_slot=slot;return result;
+        }
         const PinnedStoreResult installed = install_pinned(storage, request);
         if (installed != PinnedStoreResult::installed &&
             installed != PinnedStoreResult::reused) {

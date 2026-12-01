@@ -41,7 +41,8 @@ PackageFile::~PackageFile() {
 }
 
 PackageOpenResult PackageFile::open(const char* path, const std::uint32_t shell_abi_version,
-                                     const WorkProgress progress, const capp::ValidationScope scope) {
+                                     const WorkProgress progress, const capp::ValidationScope scope,
+                                     const capp::PinLaunchLookup pin) {
     if (!close()) return {PackageOpenStatus::open_failed, capp::PackageValidationError::none};
     progress_ = progress;
     if (path == nullptr || f_open(&file_, path, FA_READ) != FR_OK) {
@@ -59,7 +60,7 @@ PackageOpenResult PackageFile::open(const char* path, const std::uint32_t shell_
     const capp::PackageSource source{
         this, static_cast<std::uint32_t>(physical_size), read_package};
     const capp::PackageValidationResult validation =
-        capp::validate_package_stream(source, shell_abi_version, scope);
+        capp::validate_package_stream(source, shell_abi_version, scope, pin);
     if (!validation.valid()) {
         close();
         return {PackageOpenStatus::validation_failed, validation.error};
@@ -77,15 +78,17 @@ PackageOpenResult PackageFile::open(const char* path, const std::uint32_t shell_
     xip_file_offset_ = xip->file_offset;
     xip_size_ = xip->file_size;
     xip_relocation_count_ = 0U;
-    for (std::uint32_t index = 0U; index < package_.relocation_count; ++index) {
+    std::uint32_t end = package_.relocation_count;
+    while (xip_relocation_count_ < end) {
+        const auto index = xip_relocation_count_ + (end-xip_relocation_count_) / 2U;
         CalcCappRelocationV0 relocation{};
         if (!read_relocation(index, relocation)) {
             close();
             return {PackageOpenStatus::validation_failed,
                     capp::PackageValidationError::invalid_relocation};
         }
-        if (relocation.location_segment_type != CALC_CAPP_SEGMENT_XIP_IMAGE) break;
-        ++xip_relocation_count_;
+        if (relocation.location_segment_type == CALC_CAPP_SEGMENT_XIP_IMAGE) xip_relocation_count_=index+1U;
+        else end=index;
     }
     return {PackageOpenStatus::ready, capp::PackageValidationError::none};
 }

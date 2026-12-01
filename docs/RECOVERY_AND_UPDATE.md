@@ -2,7 +2,7 @@
 
 Keyboard controller updates have an independent release channel starting in PicoOS Preview 5. See [controller downloads, ROM installation and recovery](CONTROLLER_UPDATE.md). Installing a PicoOS update alone does not write the keyboard controller.
 
-Individual apps can also be installed or updated from [App Store](APP_STORE.md), available in Preview 3.
+Individual apps can also be installed or updated from [App Repo](APP_STORE.md), available in Preview 3.
 
 ## Signed updates for the standard Pico 2 W
 
@@ -12,7 +12,7 @@ The public [PicoOS-Releases repository](https://github.com/TheProfessorNQ/PicoOS
 
 **Updating from Preview 11 onward.** Open F5 → System Update. PicoOS includes the downloader and installer in flash. A writable SD card holds the verified update under `/picoos/updates/`. Use F2 to select Stable or Preview and F3 to select PicoOS or Controller. Enter checks for an update. Review the offer and press Enter to download. When verification finishes, Settings shows the downloaded release and asks **Install and restart?** Press Enter to install, or Escape to keep it for later. If you return with a package ready, Enter opens confirmation and F1 checks for another release. Keep mainboard power and the SD card connected through the restart. For releases that bundle apps, the loader verifies each package, preserves its custom folder by ID, and places new diagnostic apps in `/apps/Diagnostics`.
 
-**Firmware-only updates (sequence 12 candidate onward).** Ordinary updates contain a signed header and the resident firmware. They do not enumerate, download, or write installed apps. Use App Store for individual app updates. A release that changes the app interface can explicitly include coordinated apps. The protected recovery loader shipped through Preview 11 requires an app archive and cannot install a firmware-only image. Install the new standard-board first-install UF2 once via Pico BOOTSEL to update that loader. Keep the existing SD card. The new firmware reads `firmware/preview.info` or `firmware/stable.info`. Older devices continue to read their original channel pointers.
+**Firmware-only updates (sequence 12 candidate onward).** Ordinary updates contain a signed header and the resident firmware. They do not enumerate, download, or write installed apps. Use App Repo for individual app updates. A release that changes the app interface can explicitly include coordinated apps. The protected recovery loader shipped through Preview 11 requires an app archive and cannot install a firmware-only image. Install the new standard-board first-install UF2 once via Pico BOOTSEL to update that loader. Keep the existing SD card. The new firmware reads `firmware/preview.info` or `firmware/stable.info`. Older devices continue to read their original channel pointers.
 
 **Getting to Preview 11 from builds 7–9.** Open System Updater from the launcher, select Preview with F2 and PicoOS as the target. Press Enter to check, verify it offers release 11, then Enter to download. When it reports Ready, Escape returns to the launcher. Open F5 → Update Status, press Enter to review the staged OS, then Enter to install. You can go directly from build 7 to 11. On build 10 use F5 → System Update, select Preview, check, download and confirm. If an earlier installation is missing its downloader, the Preview 10 GitHub release retains the legacy app for that one upgrade. On builds 7 and 8 the old Settings F1 shortcut opens Diagnostics. STATUS INCOMPAT on that page refers to the SD bundle metadata.
 

@@ -275,11 +275,14 @@ resource content.
 The exact version 0 validity-record bytes and interruption behavior are defined
 in `docs/CACHE_FORMAT.md`.
 
-1. Read and validate header, metadata, icon, segment table, all bounds, ABI, and
-   SHA-256 while the package remains on SD.
-2. For minor 2/4/5, look for a committed persistent slot whose application ID,
-   executable digest, ABI, entry point, relocated payload digest, and slot address
-   all validate. Use it when present.
+1. Validate the SD header, metadata, icon, section layout and ABI.
+2. For a matching pin, authenticate the published package digest, code ranges,
+   and startup bytes outside the code images against the launch tag saved at
+   pin installation. Verify the relocated code in flash and launch it. This
+   skips all SD code reads, including relocation target reads in XIP. Resource
+   payloads remain checked on demand. On a miss, perform normal SD validation.
+   Pins from earlier builds acquire a tag after one full validation and a
+   comparison of relocated SD code against the installed pin.
 3. For minor 1/2/5 without a matching pin, select the SRAM alternative, clear the
    app arena, copy its code and initialized data, zero BSS, and perform no flash
    mutation.

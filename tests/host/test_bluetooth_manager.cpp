@@ -49,6 +49,10 @@ int main(){
     calc::app::bluetooth::HidTransport::ready(m);
     require(m.claim_profile() && !m.pair_new_host(),"pairing stole profile");m.release_profile();
     clock_ms=0xFFFFFF00U;require(m.pair_new_host() && advertising && bondable,"explicit pairing window");
+    const std::vector<std::uint8_t> expected_keyboard_ad{
+        2,0x01,0x06, 3,0x03,0x12,0x18, 3,0x19,0xc1,0x03,
+        16,0x09,'P','i','c','o','O','S',' ','K','e','y','b','o','a','r','d'};
+    require(adv==expected_keyboard_ad,"primary advertisement identifies a keyboard before connection");
     clock_ms+=60000;m.poll();require(!advertising && !bondable && m.activity()==Manager::Activity::idle,"pair window timeout/wrap");
     require(m.pair_new_host(),"restart pairing");m.cancel();require(!advertising && !bondable,"cancel advertising");
     require(m.pair_new_host(),"connect setup");connect();require(m.owns_pairing_connection(42) && pairing==1 && !advertising,"incoming connection owner");
@@ -124,6 +128,22 @@ int main(){
     require(m.status()==calc::app::bluetooth::Status::sleeping,"wake does not automatically reconnect");
     require(!m.request_radio(),"new explicit demand starts radio");
     event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
-    require(m.request_radio(),"radio usable after standby");m.shutdown();
+    require(m.request_radio(),"radio usable after standby");
+    peer=m.model().pending_alias_prompt();
+    if(peer)require(m.model().dismiss_alias_prompt(peer)==calc::bluetooth::Result::ok,"clear previous prompt");
+    require(m.start_scan(),"receiver discovery starts");
+    calc::bluetooth::ScanHandle receiver{};
+    const calc::bluetooth::Address receiver_address{{0,0,0,0,0,1},calc::bluetooth::AddressKind::le_public};
+    require(m.model().observe({receiver_address,0,calc::bluetooth::Transport::low_energy,
+        calc::bluetooth::Profile::none,"PicoKey-11223344",-20},receiver)==calc::bluetooth::Result::ok,"receiver sighting");
+    require(m.pair_receiver(receiver),"start in-app passkey pairing");
+    std::vector<std::uint8_t> link(36);link[0]=HCI_EVENT_META_GAP;link[2]=GAP_SUBEVENT_LE_CONNECTION_COMPLETE;link[4]=42;link[8]=1;event(link);
+    std::vector<std::uint8_t> input(12);input[0]=SM_EVENT_JUST_WORKS_REQUEST;input[2]=42;input[11]=1;event(input,true);
+    require(button_pair_confirmations==1,"only explicit receiver selection confirms Just Works");mitm=false;
+    paired();require(m.activity()==Manager::Activity::paired && !m.model().pending_alias_prompt(),"in-app bond saved without Settings prompt");
+    drop();m.shutdown();
+    require(m.initialize(true,true),"restart receiver manager");event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    calc::bluetooth::Address restored_address{};require(m.receiver_at(0,restored_address) && restored_address==receiver_address,"receiver bond survives restart");
+    m.shutdown();
     std::cout<<"actual Bluetooth Manager host-pairing tests passed\n";
 }

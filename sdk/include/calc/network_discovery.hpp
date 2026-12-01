@@ -23,6 +23,7 @@ enum class ServiceKind : std::uint8_t {
     snmp,
     smb,
     ssh,
+    workstation, media_receiver, mobile_sync, home_accessory, light, canon_management,
 };
 
 enum ObservationFlag : std::uint32_t {

@@ -1,4 +1,5 @@
 #include "app/local_datagrams.hpp"
+#include <calc/mdns.hpp>
 #include "app/w5500_backend.hpp"
 #include <pico/cyw43_arch.h>
 #include <algorithm>
@@ -19,9 +20,7 @@ LocalDatagrams::LocalDatagrams(W5500Backend* wired,NetworkTime* wifi):wired_(wir
     [](void* c,std::uint32_t id,CalcUdpInterface* out){return self(c).query(id,out);},
     [](void* c,std::uint32_t id,std::uint16_t p,CalcUdpHandle* out){return self(c).open(id,p,out);},
     [](void* c,CalcUdpHandle h,const CalcUdpEndpoint* dst,const void* bytes,std::uint32_t n)->CalcResult {
-        auto& s=self(c); if (!h || h!=s.handle_) return CALC_ERROR_INVALID_ARGUMENT;
-        if (s.interface_!=CALC_NETWORK_INTERFACE_ETHERNET) return CALC_ERROR_UNSUPPORTED;
-        const auto* a=s.wired_->udp_api();return a->send(a->context,s.inner_,dst,bytes,n);
+        return self(c).send(h,dst,bytes,n);
     },
     [](void* c,CalcUdpHandle h,CalcUdpEndpoint* from,void* bytes,std::uint32_t n,std::uint32_t* size){return self(c).receive(h,from,bytes,n,size);},
     [](void* c,CalcUdpHandle h)->CalcResult {
@@ -29,6 +28,31 @@ LocalDatagrams::LocalDatagrams(W5500Backend* wired,NetworkTime* wifi):wired_(wir
     },
     [](void* c,CalcUdpHandle h,std::uint32_t op,std::uint8_t* ip,std::uint8_t* mac){return self(c).neighbor(h,op,ip,mac);}
 } {}
+
+CalcResult LocalDatagrams::send(CalcUdpHandle h,const CalcUdpEndpoint* dst,const void* bytes,std::uint32_t n) {
+    if (!h || h!=handle_ || !dst || !bytes || !n || n>CALC_UDP_MAX_DATAGRAM)
+        return CALC_ERROR_INVALID_ARGUMENT;
+    const bool mdns=dst->port==5353 && !dst->reserved && dst->address[0]==224 &&
+                    dst->address[1]==0 && dst->address[2]==0 && dst->address[3]==251;
+    if(mdns && !browse_) return CALC_ERROR_UNSUPPORTED;
+    if(interface_==CALC_NETWORK_INTERFACE_ETHERNET) {
+        const auto* a=wired_->udp_api();return a->send(a->context,inner_,dst,bytes,n);
+    }
+    if(!mdns) return CALC_ERROR_UNSUPPORTED;
+    if(!wifi_->wifi_ready()) return CALC_ERROR_WOULD_BLOCK;
+    LwipGuard lock;
+    auto& s=*wireless_;
+    if(!s.socket) return CALC_ERROR_WOULD_BLOCK;
+    if(s.generation!=wifi_->disconnect_count()) return CALC_ERROR_INVALID_STATE;
+    auto* p=pbuf_alloc(PBUF_TRANSPORT,static_cast<u16_t>(n),PBUF_RAM);
+    if(!p) return CALC_ERROR_WOULD_BLOCK;
+    ip_addr_t group;IP_ADDR4(&group,224,0,0,251);
+    udp_set_multicast_ttl(s.socket,255);
+    const auto copied=pbuf_take(p,bytes,static_cast<u16_t>(n));
+    const auto r=copied==ERR_OK ? udp_sendto_if(s.socket,p,&group,5353,&cyw43_state.netif[CYW43_ITF_STA]) : copied;
+    pbuf_free(p);
+    return r==ERR_OK?CALC_OK:r==ERR_MEM?CALC_ERROR_WOULD_BLOCK:CALC_ERROR_IO;
+}
 
 CalcResult LocalDatagrams::query(std::uint32_t id,CalcUdpInterface* out) {
     if (!out || out->struct_size<sizeof(*out)) return CALC_ERROR_INVALID_ARGUMENT;
@@ -66,7 +90,9 @@ CalcResult LocalDatagrams::open(std::uint32_t id,std::uint16_t port,CalcUdpHandl
 void LocalDatagrams::received(void* context,udp_pcb*,pbuf* packet,const ip_addr_t* source,u16_t port) {
     if (!packet) return;
     auto& s=*static_cast<WifiSession*>(context);
-    if (port!=68 || !IP_IS_V4(source) || packet->tot_len>CALC_UDP_MAX_DATAGRAM || s.count==s.queue.size()) {
+    const bool mdns=s.browse && port==5353;
+    const auto limit=mdns?mdns::maximum_ipv4_udp_payload:CALC_UDP_MAX_DATAGRAM;
+    if ((port!=68 && !mdns) || !IP_IS_V4(source) || packet->tot_len>limit || s.count==s.queue.size()) {
         if (port==68 && s.count==s.queue.size()) s.overflow=true;
         pbuf_free(packet);return;
     }
@@ -102,6 +128,10 @@ CalcResult LocalDatagrams::receive(CalcUdpHandle h,CalcUdpEndpoint* from,void* b
 
 CalcResult LocalDatagrams::neighbor(CalcUdpHandle h,std::uint32_t op,std::uint8_t* ip,std::uint8_t* mac) {
     if (!h || h!=handle_) return CALC_ERROR_INVALID_ARGUMENT;
+    if(op==CALC_NEIGHBOR_ENABLE_MDNS) {
+        if(wireless_) {LwipGuard lock; wireless_->browse=true;}
+        browse_=true;return CALC_OK;
+    }
     if (interface_==CALC_NETWORK_INTERFACE_ETHERNET) {
         const auto* a=wired_->udp_api();return a->neighbor(a->context,inner_,op,ip,mac);
     }
@@ -143,6 +173,6 @@ CalcResult LocalDatagrams::reset_udp() {
         }
         wireless_.reset();
     }
-    handle_=inner_=interface_=0;return CALC_OK;
+    handle_=inner_=interface_=0;browse_=false;return CALC_OK;
 }
 }

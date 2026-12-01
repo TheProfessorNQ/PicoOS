@@ -71,12 +71,23 @@ struct PackageValidationResult {
 
 enum class ValidationScope { launch, entire_file };
 
+using PinLaunchTag = std::array<std::uint8_t,16>;
+// Binds the published package trailer and all startup bytes except the two
+// code images. Only use with a structurally checked segment layout.
+[[nodiscard]] bool compute_pin_launch_tag(PackageSource source, const ValidatedPackage& package,
+                                          PinLaunchTag& tag);
+struct PinLaunchLookup {
+    void* context{};
+    bool (*match)(void*, PackageSource, const ValidatedPackage&, Sha256Digest& executable){};
+};
+
 // Reads and authenticates a single chunk into caller-owned scratch space.
 [[nodiscard]] bool read_resource_chunk(PackageSource source, const ValidatedPackage& package,
                                        std::uint32_t number, std::span<std::uint8_t> bytes);
 [[nodiscard]] PackageValidationResult validate_package_stream(PackageSource source,
                                                               std::uint32_t shell_abi_version,
-                                                              ValidationScope scope = ValidationScope::launch);
+                                                              ValidationScope scope = ValidationScope::launch,
+                                                              PinLaunchLookup pin = {});
 [[nodiscard]] const char* package_validation_error_text(PackageValidationError error);
 
 }  // namespace calc::capp

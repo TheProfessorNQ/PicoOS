@@ -22,7 +22,7 @@ bool safe_text(const std::array<char, Size>& value, const bool allow_empty) {
 }
 
 bool valid_kind(const ServiceKind kind) {
-    return kind >= ServiceKind::unknown && kind <= ServiceKind::ssh;
+    return kind >= ServiceKind::unknown && kind <= ServiceKind::canon_management;
 }
 
 bool valid_transport(const Transport transport) {
@@ -75,6 +75,8 @@ CalcResult Inventory::observe_device(Ipv4Address address, const std::array<std::
     if (by_mac < count_ && by_ip < count_ && by_mac != by_ip) {
         // A service was seen by IP before ARP associated it with a known MAC.
         devices_[by_ip].mac = mac;
+        if (devices_[by_ip].hostname_text().empty())
+            devices_[by_ip].hostname = devices_[by_mac].hostname;
         devices_[by_ip].boot_request_seen |= devices_[by_mac].boot_request_seen;
         devices_[by_ip].last_seen_unix_seconds = std::max(devices_[by_ip].last_seen_unix_seconds,
                                                           devices_[by_mac].last_seen_unix_seconds);
@@ -91,7 +93,6 @@ CalcResult Inventory::observe_device(Ipv4Address address, const std::array<std::
     auto& device = devices_[index];
     if (has_ip && device.address != address) {
         device.address = address;
-        device.hostname = {};
         device.service_count = 0;
     }
     if (has_mac) device.mac = mac;
@@ -103,13 +104,17 @@ CalcResult Inventory::observe_boot_request(std::span<const std::uint8_t> payload
                                           std::uint16_t source_port, std::int64_t when,
                                           std::size_t& device_index) {
     bootp::Request request{};
-    if (source_port != 68 || !bootp::parse(payload,request) || request.type == 4 || request.type == 7)
+    decltype(Device::hostname) hostname{};
+    if (source_port != 68 || !bootp::parse(payload,request,hostname) || request.type == 4 || request.type == 7)
         return CALC_ERROR_INVALID_ARGUMENT;
     // Only ciaddr denotes an address already in use. Option 50 is a request.
     Ipv4Address current{};
     std::copy_n(request.header.begin()+12,current.bytes.size(),current.bytes.begin());
     const auto result = observe_device(current,request.mac,when,device_index);
-    if (result == CALC_OK) devices_[device_index].boot_request_seen = true;
+    if (result == CALC_OK) {
+        devices_[device_index].boot_request_seen = true;
+        if (hostname.front()) devices_[device_index].hostname = hostname;
+    }
     return result;
 }
 

@@ -1,12 +1,40 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- 2026-12-01 - User accepted Keyboard 0.6.0 on the shop Calc. App Repo 0.1.1 replaces App Store under the same UUID, title and version updated in the package. The standard Pico 2 W build passed its stack budget; USB installation at /apps/app-store.capp and independent SD hash verification passed. Preview 18 is published for Settings. App updates are distributed separately. Next: Google TV discovery and W5500 service discovery when those devices are available.
+
+- 2026-12-01 - The user measured pinned Calculator opening in about 2 seconds on the shop Calc with PicoOS 18, down from about 6 seconds before the pinned-launch change. These are approximate user-observed launch times. D&D Companion has a separate host SD-read measurement; its on-device timing for this change remains unmeasured.
+
+- 2026-12-01 - Local signed PicoOS 18 installed and verified on the shop Pico 2 W; launcher screenshot confirmed startup. Matching pins skip both SD code images and relocation target reads. A journal-bound 128-bit SHA-256 tag covers the published trailer, code ranges and remaining startup bytes; relocated flash code and SD-backed resources retain their integrity checks. Older pins acquire the tag after one verified launch. Six host suites passed, including stale updates, modified initializers/resource index, reads forbidden across code ranges, and interrupted defragmentation. Actual D&D package in the host loader read 115640 SD bytes pinned vs 378104 unpinned. Next: on-device timing after the first launch of an existing pin.
+
+- 2026-12-01 - Local signed PicoOS sequence 17 on the shop Pico 2 W advertises HID keyboard appearance (0x03C1) together with the HID service and complete name during BLE host pairing and saved-host reconnect. Bluetooth manager and transport host tests passed, including the exact 28-byte pairing advertisement. Standard firmware checks and flash verification passed. LCD capture confirmed the launcher. Next: check discovery and text input on the HDMI Google TV device.
+
+- 2026-12-01 - User accepted the receiver pointer pacing in Keyboard 0.4.4. Keyboard 0.5.0 now saves the selected connection type using private versioned settings, launches paused, and shows separate connection setup and active keyboard/mouse controls. Host UI tests cover saved routes, cancelled and corrupt preferences, output activation and bounded redraw. The standard Pico 2 W package passed the stack budget and builds at 114360 bytes. Installed on the shop Calc. Independent SD readback matched the package size and SHA-256. Next: user feedback on the layout.
+
+- 2026-12-01 - Shop Calc and Raytac receiver: user confirmed Shift+T then a produced exactly Ta and arrow motion reached Windows. USB log recorded ATT success for the keyboard and pointer; the recorded disconnect was initiated locally on exit. Keyboard 0.4.4 now sends the first queued report immediately and paces held-arrow repeats to receiver acknowledgments. Three host suites passed, including delayed acknowledgments with button press/release during motion. SD readback matched all 114268 bytes. The remaining check is how far the pointer travels after arrow release on the new build.
+
+- 2026-12-01 - Corrected the Raytac receiver ATT write authorization. The S140 6.1.1 reply now includes update, offset, length and the accepted bytes. A reply submission failure schedules neutral HID reports and disconnects the link. Installed on the shop receiver; Windows enumerated the keyboard and mouse. Host checks covered Shift+T, all-keys-up, pointer motion, USB busy retry and authorization failure. Next is physical delivery using the saved bond.
+
+- 2026-12-01 - Installed Keyboard 0.4.3 and verified local PicoOS sequence 16 on the shop Pico 2 W. Receiver pairing requires Bluetooth enabled. A single receiver now pairs from F1. Shifted printable releases have host regression coverage. Next is the grouped physical check of brace release, receiver mouse motion and disconnect diagnostics.
+
+- 2026-12-01 - Receiver pairing requires three debounced clicks within two seconds, completing on the third release. The 30-second enrollment window and saved-bond protocol are unchanged. Keyboard 0.4.2 displays the new gesture and passed SD readback on the shop Calc.
+
+- 2026-12-01 - Installed local signed PicoOS sequence 15 and Keyboard 0.4.1 on the shop Pico 2 W. USB flash verification, SD package readback and post-update launcher capture passed. Next is first live button pairing, keyboard/mouse output and reconnect with the saved bond.
+
+- 2026-12-01 - The Raytac MDBT50Q-RX dedicated Keyboard receiver is flashed. Windows enumerated a working HID keyboard and HID mouse. Local signed standard Pico 2 W sequence 15 and Keyboard 0.4.1 use the receiver's 30-second button window. No blink code is required. Next, install on the Calc, enroll once from Keyboard, send real keys and mouse input, then power-cycle and reconnect using the saved bond. The Calc was away for this session.
+
+- 2026-11-30 - Network Scanner 0.3.0 and the local sequence 13 standard Pico 2 W candidate add interface-selected DNS-SD browsing alongside BOOTP. Shop PC packet replay identified eight hosts, including two printers, Breakroom TV and the file server. Both interface paths have host coverage. The user confirmed improved labels on the shop Calc over Wi-Fi. W5500 physical acceptance remains open.
+
+- 2026-12-01 - Keyboard 0.6.0 opens with a destination list. Enter starts typing on the highlighted route and F2 starts mouse mode. Host UI checks passed and Keyboard 0.6.0 was installed on the shop Calc. An independent SD readback matched all 111912 bytes by SHA-256. Next: user feedback on the new controls.
+
+- 2026-11-30 — Network Scanner 0.2.0 (installed on the shop Pico 2 W) opens with an interface picker and sorts by numeric IPv4, followed by MAC-only devices. An LCD capture of the previous installed app showed 41 Wi-Fi peers in reply order. The next device check is selection stability as replies arrive, profile/label rendering and a MAC-only peer during normal commissioning.
 
 - 2026-11-30 — [Developer handoff for Preview 12](docs/DEVELOPER_HANDOFF.md) covers the private main branch, the matching standard Pico 2 W firmware and controller, all 31 apps, the Windows emulator and device tools. The shop App Store showed GITHUB TLS CHECK FAILED during the demo. The catalog was available from the PC. Capture the device-side TLS failure on recurrence; offline installation remains available.
 
@@ -13833,3 +13861,76 @@ Ordinary releases skip the app build and archive. Coordinated releases explicitl
 ### 2026-11-30 — Private developer handoff for Phil
 
 Consolidated the preview source history and Windows setup, controller installation, app transfer and remote UI instructions. Compared all 31 starter SD packages byte-for-byte against the standard-board app builds. This distribution uses the signed Preview 12 bootstrap, the Preview 11 starter apps with identical bytes, and controller build 53540114. No new hardware acceptance is claimed.
+
+### 2026-11-30 — Network Scanner profiles and numeric ordering
+
+The prior version displayed Wi-Fi replies in arrival order. A subsequent run continued beyond .91. Revision 0.2.0 separates sweep progress from the ordered device list and keeps a manually selected device highlighted. Added DHCP option 12 names, offline role clues with eight profile icons and private labels keyed to MAC. Unaddressed BOOTP devices remain visible. No app ABI change. Both interface choices, numeric ordering, late replies, selection identity, label persistence and profile icon rendering have focused host coverage. mDNS/SSDP device naming needs an interface-scoped discovery service beyond the current app UDP API. No new device installation or physical validation of 0.2.0.
+
+2026-11-30 — Installed Network Scanner 0.2.0 over USB at its existing /apps/Network Scanner.capp path. The post-install SD stat matched all 256,832 bytes and local SHA-256 773e81f5c24945a45ec1061e0a440cb9099ad4b78a8612c6d1ecb91f7b8a9ea4. On-device behavior checks remain pending.
+
+### 2026-11-30 — Network Scanner service advertisements on both interfaces
+
+Installed local signed PicoOS sequence 13 on the shop Pico 2 W by USB. Picotool verified flash and rebooted. Installed Network Scanner 0.3.0 at its existing SD path and verified all 271,984 bytes (SHA-256 9298a88df50badea0d72db2f4b05670a9c2686516c4da290ecc09766abde3f7c). App and firmware only. Public channels unchanged.
+
+An opt-in on the selected BOOTP listener sends link-local DNS-SD queries and accepts legacy unicast replies alongside ordinary client requests. The scanner joins advertised instances to SRV targets and A records, then shows the type and name in the numeric list. Proxy replies may identify other hosts. Cast TXT supplies the friendly name where present. An advertised workstation service identifies a network host because routers also offer it.
+
+Passed the scanner UI, inventory, mDNS and W5500 host suites, the Arm app stack and package checks, resident build gates, and signed firmware-only recovery validation. Fourteen replies collected by the PC on the shop LAN replayed as eight named devices, including the Brother, HP, FILESERVER and Breakroom TV. That capture exercised the real shop advertisements on the host. The user subsequently confirmed the Wi-Fi list looked much better on the Calc. Individual device labels were not enumerated in that check. Next is W5500 at a convenient wired connection.
+
+### 2026-12-01 - Dedicated Keyboard USB receiver
+
+Implemented separate USB receiver output in Keyboard 0.4.0 and app-owned passkey UI over the resident BLE central. Added Raytac application-only UF2 build and setup guide. Recovered the original factory CURRENT.UF2 locally, checked the physical board ID and S140 6.1.1, then installed the HID firmware. Windows reported both HID functions OK under serial 7F8830C7C0A5BB41. Three targeted host suites passed, including real app pairing controls, authentication, ordered key release and busy-endpoint retry. The signed sequence 14 OTA passed host recovery validation. Calc hardware and moving the paired receiver between hosts remain untested.
+
+### 2026-12-01 - Button enrollment supersedes receiver passkeys
+
+Installed the revised receiver application on the shop MDBT50Q-RX. Windows enumerated its HID keyboard and mouse. Button press opens one 30-second LE Secure Connections Just Works enrollment opportunity. Stored bonds reconnect outside it. Receiver bonds have a dedicated resident peer list. Verified closing at 30000 ms, acceptance at 29999 ms across rollover, single use, rejection of legacy pairing and ordinary reconnect dispatch in a host harness. Three Keyboard/radio host suites passed. Keyboard 0.4.1 and signed standard Pico 2 W sequence 15 passed package, build-budget and OTA recovery checks. Next is installation and one combined physical Calc enrollment, typing, mouse and replug check.
+
+### 2026-12-01 - Install button-pairing candidate on shop Calc
+
+Picotool verified the sequence 15 image and rebooted the standard Pico 2 W. Replaced /apps/usb-keyboard.capp in place. Independent device STAT matched all 112200 bytes and local SHA-256 94982b4da53a889ab7eb3c2c9b52845a4e00087b6a19e4f5c678018016618803. Confirmed the normal launcher by USB screenshot. No STM32 or receiver flash in this installation.
+
+### 2026-12-01 - Triple-click pairing installed
+
+2026-12-01 - Triple-click receiver UF2 installed on MDBT50Q-RX. Windows reported the HID keyboard and mouse OK. Keyboard 0.4.2 verified on the shop Calc. Host checks covered switch bounce, held input, exact and expired two-second windows, and timer rollover. The physical triple click and live Calc pairing remain to be checked.
+
+### 2026-12-01 - Receiver pairing from F1
+
+2026-12-01 - The shop receiver lit after the triple click. A shop Calc screenshot showed PAIRING FAILED and no saved receiver. Keyboard 0.4.3 automatically pairs a sole discovered receiver after a short discovery interval, prompts when several appear, and identifies disabled Bluetooth. Focused UI tests passed for all three paths. Next is a live enrollment and saved-bond reconnect.
+
+### 2026-12-01 - Shop receiver and shifted-key update
+
+2026-12-01 - The Calc Bluetooth settings screen confirmed the radio was disabled during the initial receiver pairing failure. The user enabled it and used the receiver. Keyboard 0.4.3 passed on-device package readback. Local signed standard PicoOS sequence 16 was flashed and verified. The input policy now matches printable shifted/unshifted labels on release. Receiver diagnostics record ATT write status, report length and disconnect reason. The reported mouse motion failure and intermittent disconnect are under hardware investigation. Four focused host suites and the signed firmware recovery checks passed.
+
+### 2026-12-01 - Correct receiver write acknowledgments
+
+2026-12-01 - Corrected the Raytac receiver ATT write authorization. The S140 6.1.1 reply now includes update, offset, length and the accepted bytes. A reply submission failure schedules neutral HID reports and disconnects the link. Installed on the shop receiver; Windows enumerated the keyboard and mouse. Host checks covered Shift+T, all-keys-up, pointer motion, USB busy retry and authorization failure. Next is physical delivery using the saved bond.
+
+### 2026-12-01 - Receiver input and mouse pacing
+
+2026-12-01 - Shop Calc and Raytac receiver: user confirmed Shift+T then a produced exactly Ta and arrow motion reached Windows. USB log recorded ATT success for the keyboard and pointer; the recorded disconnect was initiated locally on exit. Keyboard 0.4.4 now sends the first queued report immediately and paces held-arrow repeats to receiver acknowledgments. Three host suites passed, including delayed acknowledgments with button press/release during motion. SD readback matched all 114268 bytes. The remaining check is how far the pointer travels after arrow release on the new build.
+
+### 2026-12-01 - Keyboard connection preference and layout
+
+Built the 0.5.0 app and checked its host-rendered Mouse mode, output controls and saved connection choices. The previous receiver motion fix was accepted on hardware.
+
+### 2026-12-01 - BLE keyboard discovery on TVs
+
+Consolidated the two HID advertisements, added the keyboard appearance to both, and checked the primary packet in the pairing test. Installed local sequence 17 with verified flash and observed launcher startup. TV discovery and typing await the hardware check.
+
+### 2026-12-01 - Pinned app launch from verified flash
+
+Installed sequence 18. The loader now binds SD startup data to the installed pin and skips both code images on a match. Host regression and SD read-count results are recorded in the current snapshot. Hardware boot was verified; elapsed app launch time remains unmeasured on the shop Calc.
+
+
+### 2026-12-01 - Pinned Calculator launch timing
+
+2026-12-01 - The user measured pinned Calculator opening in about 2 seconds on the shop Calc with PicoOS 18, down from about 6 seconds before the pinned-launch change. These are approximate user-observed launch times. D&D Companion has a separate host SD-read measurement; its on-device timing for this change remains unmeasured.
+
+### 2026-12-01 - Keyboard connection controls
+
+Replaced the connection form with direct destination selection. Up/Down chooses a route, Left/Right chooses a saved wireless peer, and the previous route remains selected on launch. Verified keyboard/mouse activation, activation-key suppression, receiver pairing, saved route, and redraw behavior in the host UI suite. Standard device package size is 111912 bytes and the stack budget passed. On-device acceptance is pending.
+
+2026-12-01 - Installed Keyboard 0.6.0 via USB with the launcher visible. Verified the saved package size and SHA-256 against the build.
+
+### 2026-12-01 - App Repo rename and release sync
+
+Renamed the launcher entry and in-app title, refreshed publishing and handoff directions, and kept the original package identity. Verified the 346240-byte SD copy against SHA-256 7b3d250c0da5be10a759e6dcf0410c84e21ce426591324d9a95c93fca18d2883. The signed catalog includes App Repo 0.1.1, Keyboard 0.6.0 and Network Scanner 0.3.0. Preview 18 uses the existing verified firmware-only package.

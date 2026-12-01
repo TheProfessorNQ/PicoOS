@@ -1,6 +1,6 @@
 #pragma once
 #include <calc/api.h>
-/* Optional extension exposed exclusively during an App Store launch. The
+/* Optional extension exposed exclusively during an App Repo launch. The
    ordinary Files vtable is the first member and retains its original layout. */
 typedef struct CalcStoreItem {
     uint8_t id[16];

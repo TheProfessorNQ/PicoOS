@@ -225,6 +225,7 @@ private:
                 registers[socket_status_register] = 0x00U;
                 break;
             case 0x20U:
+            case 0x21U:
                 if (!delay_send_completion_) registers[socket_interrupt_register] |= 0x10U;
                 break;
             case 0x40U: {

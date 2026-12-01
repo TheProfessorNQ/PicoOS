@@ -3,7 +3,7 @@
 For the standard Pico 2 W, the [developer handoff](docs/DEVELOPER_HANDOFF.md)
 lists the matching firmware, controller, SD apps and portable Windows simulator.
 
-For developer enrollment and independent app releases, see the [App Store publishing guide](docs/APP_STORE.md).
+For developer enrollment and independent app releases, see the [App Repo publishing guide](docs/APP_STORE.md).
 
 2026-11-24 `scripts/test-smb-session.ps1` extracts and compiles the production
 SMB connect/test methods against deterministic radio/protocol boundaries and
@@ -743,5 +743,11 @@ No dependency version changed. The ordinary engineering flash ceiling is now
 
 
 ### Build and publish signed standard-board updates
+
+For the optional Raytac keyboard receiver, run the normal bootstrap followed by
+`./scripts/keyboard-receiver.ps1 -InstallTools` on the first build. Later builds
+use `./scripts/keyboard-receiver.ps1`. The accessory uses the pinned Adafruit
+nRF52 board package and its own UF2. Installation and pairing are documented
+in [Keyboard receiver](accessories/keyboard-receiver/README.md).
 
 The publishing PC uses PowerShell 7, Git Credential Manager, the pinned build environment, and its Windows CNG signing key. Run scripts/build-ota.ps1 for a release candidate. See [Recovery and Update](docs/RECOVERY_AND_UPDATE.md) for provisioning, publishing Preview and promoting Stable.

@@ -990,7 +990,10 @@ typedef struct CalcUdpInterface {
     uint16_t reserved;
 } CalcUdpInterface;
 enum CalcNeighborOperation {
-    CALC_NEIGHBOR_STOP, CALC_NEIGHBOR_START, CALC_NEIGHBOR_REQUEST, CALC_NEIGHBOR_READ
+    CALC_NEIGHBOR_STOP, CALC_NEIGHBOR_START, CALC_NEIGHBOR_REQUEST, CALC_NEIGHBOR_READ,
+    /* Opt in to one-shot DNS-SD queries on this interface. send() accepts
+       224.0.0.251:5353; unicast responses arrive on the existing listener. */
+    CALC_NEIGHBOR_ENABLE_MDNS
 };
 typedef struct CalcUdpApi {
     uint32_t struct_size; void* context;
@@ -1149,6 +1152,8 @@ typedef struct CalcBleClientEvent {
     uint16_t start_handle, value_handle, end_handle, properties, size, reserved;
     uint8_t uuid[16], data[CALC_BLE_CLIENT_VALUE_BYTES];
 } CalcBleClientEvent;
+enum { CALC_BLE_PAIR_WAIT, CALC_BLE_PAIR_SAVED=2, CALC_BLE_PAIR_FAILED };
+enum { CALC_BLE_RECEIVER_BUTTON_PAIRING=1 };
 typedef struct CalcBleClientApi {
     uint32_t struct_size; void* context;
     CalcResult (*scan)(void*, uint32_t enabled);
@@ -1158,6 +1163,10 @@ typedef struct CalcBleClientApi {
     CalcResult (*request)(void*, uint32_t session, const CalcBleClientRequest*);
     CalcResult (*poll_event)(void*, uint32_t session, CalcBleClientEvent*);
     CalcResult (*close)(void*, uint32_t session);
+    /* Button-enrolled receiver bonds have their own peer list (saved=2). */
+    CalcResult (*pair_begin)(void*, uint32_t scanned_peer);
+    CalcResult (*pair_state)(void*, uint32_t* state);
+    uint32_t receiver_pairing_version;
 } CalcBleClientApi;
 /* Classic RFCOMM serial client. Select a saved, authenticated Classic peer.
  * Channel 1..30 is explicit; 0 discovers the unique standard SPP service.
@@ -1261,7 +1270,7 @@ typedef struct CalcApi {
 static inline int calc_ble_client_is_available(const CalcApi* a) {
     return a && a->struct_size>=sizeof(CalcApi) && (a->abi_version>>16u)==0 && a->abi_version>=26u &&
         (a->capabilities&CALC_CAPABILITY_BLE_CLIENT) && a->ble_client &&
-        a->ble_client->struct_size>=sizeof(CalcBleClientApi) && a->ble_client->scan &&
+        a->ble_client->struct_size>=offsetof(CalcBleClientApi,pair_begin) && a->ble_client->scan &&
         a->ble_client->peer && a->ble_client->open && a->ble_client->status &&
         a->ble_client->request && a->ble_client->poll_event && a->ble_client->close;
 }

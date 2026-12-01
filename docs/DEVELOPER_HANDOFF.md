@@ -2,11 +2,13 @@
 
 Use the private repository's `main` branch for ongoing development. The [Preview 12 developer release](https://github.com/TheProfessorNQ/PicoOS/releases/tag/handoff-preview-12) contains the matching downloads for a **ClockworkPi PicoCalc with the standard Raspberry Pi Pico 2 W**. Sign in to GitHub with the account that has access to the repository.
 
+For the current firmware and apps, install Preview 18 from F5 > System Update, then use App Repo to update Keyboard, Network Scanner and App Repo itself. On the Preview 12 starter card, App Repo is still named **App Store** until its first update. [Public Preview 18](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-18)
+
 | What you want to do | Download from the private release |
 | --- | --- |
 | Run PicoOS apps on Windows x64 | Extract `windows-emulator-preview-12.zip` and run **Launch PicoOS.cmd**. |
 | Install Preview 12 or upgrade an older protected loader | Use `first-install-pico2w.uf2` with the Pico's BOOTSEL drive. |
-| Populate a fresh SD card | Extract `sd-apps.zip` to the card root. It contains all 31 packages, including App Store and the Diagnostics folder. |
+| Populate a fresh SD card | Extract `sd-apps.zip` to the card root. It contains all 31 packages, including App Store (now App Repo) and the Diagnostics folder. |
 | Install the extended keyboard controller for the first time | Download `controller-source.zip` and `initial-install.bin`. Read the board-specific installation guide before programming. |
 | Update an existing PU/1 controller offline | Use `controller-update.pcu` for build `53540114`. |
 | Take screenshots with a Windows GUI or see the board photos | Extract `pc-tools.zip`. |
@@ -38,7 +40,7 @@ For USB transfers, exit the app and leave the launcher visible. Use the **Pico's
 .\scripts\remote-ui.ps1 -Port COM11 -Action Screenshot -OutputPath build/calc-screen.png
 ```
 
-Everyday firmware supports screenshots. For AI-driven keypresses, use the explicit remote-input test image and the **Key** and **Text** commands in the [remote UI guide](REMOTE_UI_TEST.md). It includes the build options and examples. Use the Preview 12 bootstrap UF2 to return to this release after testing. For independent app distribution, follow the [App Store developer enrollment and publishing guide](APP_STORE.md). For other USB file operations see [USB file transfer](USB_FILE_TRANSFER.md).
+Everyday firmware supports screenshots. For AI-driven keypresses, use the explicit remote-input test image and the **Key** and **Text** commands in the [remote UI guide](REMOTE_UI_TEST.md). It includes the build options and examples. Use the Preview 12 bootstrap UF2 to return to this release after testing. For independent app distribution, follow the [App Repo developer enrollment and publishing guide](APP_STORE.md). For other USB file operations see [USB file transfer](USB_FILE_TRANSFER.md).
 
 ## Current verification
 

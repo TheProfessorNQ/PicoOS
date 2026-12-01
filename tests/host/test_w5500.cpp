@@ -290,6 +290,11 @@ int main() {
     require(device.open_udp(6,68)==CALC_ERROR_INVALID_ARGUMENT,"OS DHCP port reserved");
     const CalcUdpEndpoint destination{{255,255,255,255},68,0};
     require(device.send_udp(6,destination,command)==CALC_OK && chip.block(25)[0x0f]==255 && chip.block(25)[0x11]==68,"broadcast UDP destination");
+    const CalcUdpEndpoint mdns{{224,0,0,251},5353,0};
+    constexpr std::array<std::uint8_t,6> multicast_mac{1,0,0x5e,0,0,251};
+    require(device.send_udp(6,mdns,command)==CALC_OK &&
+            std::equal(multicast_mac.begin(), multicast_mac.end(),chip.block(25).begin()+6) &&
+            chip.block(25)[0x16]==255,"mDNS uses link-local multicast MAC and TTL");
     chip.supply_udp(command);CalcUdpEndpoint source{};
     require(device.receive_udp(6,source,received_bytes,received)==CALC_OK && received==4 && source.port==68 && source.address[3]==9 && std::equal(command.begin(),command.end(),received_bytes.begin()),"UDP header and payload ring wrap");
     require(device.receive_udp(6,source,received_bytes,received)==CALC_ERROR_WOULD_BLOCK,"UDP consumed exactly once");

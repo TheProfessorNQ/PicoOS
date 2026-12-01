@@ -124,7 +124,7 @@ add_executable(calc_pinned_store_tests
     ../../firmware/src/app/flash_store.cpp
 )
 target_include_directories(calc_pinned_store_tests PRIVATE ../../firmware/src)
-target_link_libraries(calc_pinned_store_tests PRIVATE calc::app_sdk calc::hash)
+target_link_libraries(calc_pinned_store_tests PRIVATE calc::app_sdk calc::hash calc::package_validator)
 calc_set_project_warnings(calc_pinned_store_tests)
 
 add_test(NAME calc_pinned_store_tests COMMAND calc_pinned_store_tests)
@@ -675,7 +675,7 @@ target_link_libraries(calc_network_discovery_tests PRIVATE calc::network_discove
 calc_set_project_warnings(calc_network_discovery_tests)
 add_test(NAME calc_network_discovery_tests COMMAND calc_network_discovery_tests)
 add_executable(calc_network_scanner_ui_tests test_network_scanner_ui.cpp ../../apps/network-scanner/src/main.cpp)
-target_link_libraries(calc_network_scanner_ui_tests PRIVATE calc::network_discovery)
+target_link_libraries(calc_network_scanner_ui_tests PRIVATE calc::network_discovery calc::mdns)
 calc_set_project_warnings(calc_network_scanner_ui_tests)
 add_test(NAME calc_network_scanner_ui_tests COMMAND calc_network_scanner_ui_tests)
 

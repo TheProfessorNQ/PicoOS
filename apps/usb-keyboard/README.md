@@ -1,5 +1,22 @@
 # Keyboard
 
+Version 0.6.0 opens with the last connection type highlighted. Up/Down selects
+USB cable, Bluetooth or USB receiver. For a wireless connection, Left/Right
+chooses among saved devices when there is more than one. Press **Enter** to
+start typing or **F2** to start in mouse mode. Shift+Esc pauses output and
+returns to the same selection. Ctrl+] switches modes while connected.
+
+Version 0.4.4 paces held-arrow mouse movement to the USB receiver's write
+acknowledgments. Releasing an arrow stops further repeats. Clicks, releases
+and keyboard transitions retain their order. When the receiver link is idle,
+the app submits the first report immediately.
+
+Version 0.4.3 offers **USB receiver** as a separate output. With Bluetooth enabled,
+click the receiver button three times within two seconds, then press F1 within
+30 seconds. One discovered receiver pairs automatically. If several appear,
+select yours and press Enter. After pairing, press Enter to start typing.
+See [receiver setup and controls](../../accessories/keyboard-receiver/README.md).
+
 Version 0.3.0 adds Mouse Mode on USB and the selected Bluetooth HID host.
 After enabling output, **Ctrl+]** toggles modes. Hold arrows to move (with
 gradual acceleration), Enter for the left button, or Alt for the right button.
