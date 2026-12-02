@@ -1,5 +1,6 @@
 #include "key_map.hpp"
 #include "mouse_mode.hpp"
+#include <calc/bluetooth_hid.hpp>
 #include "receiver_pair.hpp"
 #include "../../common/text_line.hpp"
 #include <calc/cpp.hpp>
@@ -17,7 +18,7 @@ public:
     CalcResult run(const CalcLaunchInfo& launch){
         form_.add(route_);form_.add(status_);form_.add(leds_);
         form_.add(section_);form_.add(destination_);form_.add(hint_);
-        form_.add(movement_);form_.add(clicks_);form_.add(footer_);
+        form_.add(movement_);form_.add(clicks_);form_.add(volume_);form_.add(footer_);
         route_.set_items(routes_);
         const auto saved=settings_.load();
         if(saved.state==calc::sdk::SettingsLoadState::loaded && saved.schema==1 &&
@@ -36,17 +37,17 @@ public:
                 }else if(dongle_)enable_receiver();
                 else enable_usb();
             }
-            if(handle_ && connected_ && want_mouse_){
+            if(handle_ && connected_ && want_mouse_ && (!restored_mouse_ || pointer_ready_)){
                 want_mouse_=false;
-                if(pointer_ready_)mouse_.start();
+                if(pointer_ready_){mouse_.start();if(!restored_mouse_)save_mode();}
                 else {pause();status_.set_text("Mouse unavailable on this host.");}
             }
             // Retain a backpressured report. Keep polling input for F10; if a
             // second change arrives before acceptance, pause safely rather than
             // collapse a quick down/up and lose a release.
             if(pending_ && handle_){
-                r=pointer_pending_?send_pointer(motion_.buttons,motion_.x,motion_.y):send_keys(report_);
-                if(r==CALC_OK)pending_=false;
+                r=media_pending_?send_consumer(media_usage_):pointer_pending_?send_pointer(motion_.buttons,motion_.x,motion_.y):send_keys(report_);
+                if(r==CALC_OK){pending_=false;media_pending_=false;}
                 else if(r!=CALC_ERROR_WOULD_BLOCK){pause();status_.set_text(
                     r==CALC_ERROR_PERMISSION_DENIED && !bluetooth_ ? "USB ASLEEP - WAKE COMPUTER" : "Output stopped. Press Enter to reconnect.");}
             }
@@ -66,18 +67,33 @@ public:
                     else if(connected_){
                         const bool was_mouse=mouse_.active();
                         const bool blocked=mouse_.event(event,api_->core->monotonic_microseconds(api_->core->context));
-                        if(mouse_.toggle(event)){
+                        if(media_shortcut(event)){
+                            if(media_switch_){
+                                media_switch_=false;
+                                if(!media_ && !media_ready_){pause();status_.set_text(dongle_?"Update receiver firmware for media keys.":"Media unavailable. Check host or firmware.");}
+                                else if(pending_ || release_outputs()!=CALC_OK){pause();status_.set_text("Output busy. Press Enter to reconnect.");}
+                                else {want_mouse_=restored_mouse_=false;mouse_.set_active(false);media_=!media_;keys_.clear();save_mode();}
+                            }
+                        }else if(mouse_.toggle(event)){
                             if(was_mouse!=mouse_.active()){
+                                want_mouse_=restored_mouse_=false;
                                 if(pending_){pause();status_.set_text("OUTPUT BUSY - PAUSED TO RELEASE KEYS");}
                                 else if(mouse_.active() && !pointer_ready_){pause();status_.set_text("HOST MOUSE NOT AVAILABLE");}
                                 else if(release_outputs()!=CALC_OK){pause();status_.set_text("OUTPUT BUSY - PAUSED TO RELEASE KEYS");}
-                                else keys_.clear();
+                                else {media_=false;keys_.clear();save_mode();}
                             }
                         }else if(mouse_.active()){
                             // If transport is blocked, do not silently collapse a
                             // quick click/release into the same pending report.
                             if(pending_ && (event.key==CALC_KEY_ALT || event.key==CALC_KEY_CONFIRM) && event.type!=CALC_INPUT_EVENT_TEXT){
                                 pause();status_.set_text("OUTPUT BUSY - PAUSED TO RELEASE BUTTONS");
+                            }
+                        }else if(media_ && media_key(event.key)){
+                            const auto usage=media_key(event.key);
+                            if((event.type==CALC_INPUT_EVENT_KEY_DOWN && !media_usage_ && media_ready_) ||
+                               (event.type==CALC_INPUT_EVENT_KEY_UP && media_usage_==usage)){
+                                if(pending_){pause();status_.set_text("Output busy. Press Enter to reconnect.");}
+                                else {media_usage_=event.type==CALC_INPUT_EVENT_KEY_DOWN?usage:0;media_pending_=pending_=true;}
                             }
                         }else if(!blocked && keys_.event(event,(host_leds_&2)!=0)){
                             if(pending_){pause();status_.set_text("OUTPUT BUSY - PAUSED TO RELEASE KEYS");}
@@ -141,8 +157,8 @@ private:
     }
     void layout(){
         const bool live=handle_ && connected_;
-        const bool pointer=live && (mouse_.active() || want_mouse_);
-        const auto view=!live?View::setup:pointer?View::mouse:View::keyboard;
+        const bool pointer=live && mouse_.active();
+        const auto view=!live?View::setup:pointer?View::mouse:media_?View::media:View::keyboard;
         if(live || bluetooth_){
             destination_.set_text(peer_count_?names_[selected_peer_]:!bluetooth_?"USB cable":
                 !loaded_?"Looking for saved devices...":dongle_?"No paired receivers":"No paired computers");
@@ -151,22 +167,71 @@ private:
            drawn_ready_==can_start_ && drawn_busy_==(enabling_ || handle_))return;
         drawn_peers_=peer_count_;drawn_ready_=can_start_;drawn_busy_=enabling_ || handle_;
         view_=view;drawn_route_=route_.selected_index();
-        const std::string_view heading=!live?"Send to":pointer?"Mouse mode":"Keyboard mode";
+        const std::string_view heading=!live?"Send to":pointer?"Mouse mode":media_?"Media mode":"Keyboard mode";
         if(section_.text()!=heading)section_.set_text(heading);
         route_.set_visible(!live);
-        status_.set_visible(!live);leds_.set_visible(!live || !bluetooth_);
+        status_.set_visible(!live);leds_.set_visible(!live || !bluetooth_ || preference_failed_);
         destination_.set_visible(live || bluetooth_);
         destination_.set_position(14,live?87:166);
-        hint_.set_text(live?(pointer?"Ctrl+]      Switch to keyboard":"Ctrl+]      Switch to mouse"):
+        hint_.set_text(live?(media_?"Ctrl+[  Keyboard       Ctrl+]  Mouse":pointer?"Ctrl+]  Keyboard       Ctrl+[  Media":"Ctrl+]  Mouse          Ctrl+[  Media"):
             peer_count_>1?(dongle_?"Left/Right  Receiver      F1  Pair receiver":"Left/Right  Choose computer"):
             dongle_?"F1   Pair receiver":"");
         hint_.set_position(14,live?132:267);
-        movement_.set_visible(pointer);clicks_.set_visible(pointer);
-        movement_.set_text("Arrows      Move pointer");
-        clicks_.set_text("Enter       Left click     Alt   Right click");
+        movement_.set_visible(pointer || (live && media_));clicks_.set_visible(pointer || (live && media_));
+        volume_.set_visible(live && media_);volume_.set_text("F4 Volume down        F5 Volume up");
+        movement_.set_text(media_?"Esc  Back              Shift+Tab  Home":"Arrows      Move pointer");
+        clicks_.set_text(media_?"F1 Play/Pause   F2 Previous   F3 Next":"Enter       Left click     Alt   Right click");
         footer_.set_text(live?"Shift+Esc  Pause                   F10  Exit":
             drawn_busy_?"Esc  Cancel connection               F10  Exit":
-            can_start_?"Enter  Keyboard       F2  Mouse       F10  Exit":"Up/Down  Choose connection           F10  Exit");
+            can_start_?"Enter  Connect        F2  Mouse       F10  Exit":"Up/Down  Choose connection           F10  Exit");
+    }
+    static std::uint16_t media_key(std::uint32_t key){
+        using C=calc::bluetooth::hid::Consumer;
+        switch(key){
+        case CALC_KEY_BACK:return static_cast<uint16_t>(C::back);
+        case CALC_KEY_HOME:return static_cast<uint16_t>(C::home);
+        case CALC_KEY_MENU:return static_cast<uint16_t>(C::play_pause);
+        case CALC_KEY_FUNCTION_2:return static_cast<uint16_t>(C::previous);
+        case CALC_KEY_FUNCTION_3:return static_cast<uint16_t>(C::next);
+        case CALC_KEY_FUNCTION_4:return static_cast<uint16_t>(C::volume_down);
+        case CALC_KEY_FUNCTION_5:return static_cast<uint16_t>(C::volume_up);
+        default:return 0;
+        }
+    }
+    bool media_shortcut(const CalcInputEvent& event){
+        if(event.key!=CALC_KEY_NONE || event.codepoint!='[')return false;
+        if(event.type==CALC_INPUT_EVENT_KEY_UP){const bool held=media_toggle_held_;media_toggle_held_=false;return held;}
+        if(media_toggle_held_)return true;
+        if(event.type!=CALC_INPUT_EVENT_KEY_DOWN || !(event.modifiers&CALC_INPUT_MODIFIER_CONTROL))return false;
+        media_switch_=media_toggle_held_=true;
+        return true;
+    }
+    CalcResult send_consumer(std::uint16_t usage){
+        if(dongle_)return receiver_.consumer(usage);
+        return bluetooth_?hid_->consumer(hid_->context,handle_,usage):output_->consumer(output_->context,handle_,usage);
+    }
+    void load_mode(){
+        std::uint64_t key{};
+        if(hid_->struct_size<sizeof(*hid_) || !hid_->preference_key ||
+           hid_->preference_key(hid_->context,peers_[selected_peer_].token,&key)!=CALC_OK)return;
+        // Use the OS bond identity across sessions, even if the display alias changes.
+        constexpr char digits[]="0123456789abcdef";
+        for(unsigned i=0;i<16;++i)mode_path_[1+i]=digits[(key>>(60-4*i))&15];
+        preference_active_=true;
+        if(want_mouse_)return;
+        calc::sdk::VersionedSettings<1> pref(api_->files,mode_path_);
+        const auto saved=pref.load();
+        if(saved.state==calc::sdk::SettingsLoadState::loaded && saved.schema==1 && saved.payload.size()==1){
+            restored_mouse_=want_mouse_=saved.payload.front()==1;
+            media_=saved.payload.front()==2;
+        }
+    }
+    void save_mode(){
+        if(!preference_active_)return;
+        const std::array value{static_cast<std::uint8_t>(mouse_.active()?1:media_?2:0)};
+        calc::sdk::VersionedSettings<1> pref(api_->files,mode_path_);
+        preference_failed_=pref.save(1,value)!=CALC_OK;
+        if(preference_failed_)leds_.set_text("Could not save this device's mode.");
     }
     CalcResult send_keys(const CalcKeyboardReport& keys){
         if(dongle_)return receiver_.keyboard(keys);
@@ -181,7 +246,8 @@ private:
         const CalcKeyboardReport up{};
         const auto r=send_keys(up);
         if(r!=CALC_OK)return r;
-        return send_pointer(0,0,0);
+        if(media_usage_){const auto released=send_consumer(0);if(released!=CALC_OK)return released;media_usage_=0;}
+        return pointer_ready_?send_pointer(0,0,0):static_cast<CalcResult>(CALC_OK);
     }
     void start_output(){
         if(!bluetooth_){
@@ -192,6 +258,7 @@ private:
             enable_receiver();
         }else{
             const auto r=hid_ && selected_peer_<peer_count_?hid_->open(hid_->context,peers_[selected_peer_].token,&handle_):static_cast<CalcResult>(CALC_ERROR_NOT_FOUND);
+            if(r==CALC_OK)load_mode();
             status_.set_text(r==CALC_OK?"WAITING FOR SELECTED HOST...":
                 r==CALC_ERROR_WOULD_BLOCK?"Initializing. Try again in a moment.":"CHECK CONNECTION / BLUETOOTH SETTINGS");
         }
@@ -211,6 +278,7 @@ private:
     }
     void pause(){
         if(handle_){if(dongle_)receiver_.close();else if(bluetooth_)static_cast<void>(hid_->close(hid_->context,handle_));else static_cast<void>(output_->close(output_->context,handle_));}
+        preference_failed_=restored_mouse_=media_=media_ready_=media_switch_=media_toggle_held_=media_pending_=preference_active_=false;media_usage_=0;
         handle_=0;pending_=pointer_pending_=false;enabling_=false;want_mouse_=false;connected_=false;keys_.clear();mouse_.reset();
     }
     void refresh(){
@@ -224,7 +292,7 @@ private:
                     if(r==CALC_ERROR_WOULD_BLOCK)break;
                     if(r==CALC_ERROR_PERMISSION_DENIED)status_.set_text("BLUETOOTH OFF - ENABLE IN SETTINGS");
                     if(r!=CALC_OK){loaded_=true;break;}
-                    if(keyboard_app::receiver_name(p.name) && count<peers_.size()){peers_[count]=p;names_[count]=peers_[count].name;++count;}
+                    if(calc::receiver::receiver_name(p.name) && count<peers_.size()){peers_[count]=p;names_[count]=peers_[count].name;++count;}
                 }
                 if(loaded_){peer_count_=count;if(selected_peer_>=count)selected_peer_=0;}
             }
@@ -232,7 +300,7 @@ private:
             if(handle_ && receiver_.poll(api_->core->monotonic_microseconds(api_->core->context))!=CALC_OK){
                 pause();status_.set_text("Receiver disconnected. Press Enter to retry.");
             }
-            connected_=pointer_ready_=receiver_.ready();host_leds_=0;
+            media_ready_=receiver_.supports_media();connected_=pointer_ready_=receiver_.ready();host_leds_=0;
             can_start_=!handle_ && peer_count_;leds_.set_text(!client?"Update PicoOS for receiver support.":"");
         }else if(bluetooth_){
             if(!hid_)loaded_=true;
@@ -244,7 +312,7 @@ private:
                     if(ready==CALC_OK){
                         for(unsigned i=0;peer_count_<peers_.size();++i){
                             if(i && hid_->peer(hid_->context,i,&peer)!=CALC_OK)break;
-                            if(!keyboard_app::receiver_name(peer.name))peers_[peer_count_++]=peer;
+                            if(!calc::receiver::receiver_name(peer.name))peers_[peer_count_++]=peer;
                         }
                     }
                     for(std::size_t i=0;i<peer_count_;++i)names_[i]=peers_[i].name;
@@ -257,15 +325,27 @@ private:
                 if(!hid_ || hid_->status(hid_->context,handle_,&state)!=CALC_OK || state.state==CALC_BT_HID_FAILED || state.state==CALC_BT_HID_CLOSING){
                     pause();status_.set_text("BLUETOOTH DISCONNECTED - OUTPUT DISABLED");
                 }else{
-                    connected_=state.state==CALC_BT_HID_CONNECTED && (state.subscriptions&1)!=0;
+                    const bool ready=state.state==CALC_BT_HID_CONNECTED && (state.subscriptions&1)!=0;
+                    if(connected_ && !ready){
+                        keys_.clear();pending_=media_pending_=pointer_pending_=false;media_usage_=0;
+                        want_mouse_=mouse_.active();mouse_.reset();restored_mouse_=want_mouse_;
+                    }
+                    connected_=ready;
+                    if(!ready){
+                        const char* message=state.state==CALC_BT_HID_SUSPENDED?"Host suspended. Waiting for resume.":
+                            state.state==CALC_BT_HID_CONNECTED?"Encrypted. Waiting for keyboard input.":"Waiting for host to connect...";
+                        status_.set_text(message);
+                    }
+                    media_ready_=(state.subscriptions&4)!=0;
                     pointer_ready_=state.state==CALC_BT_HID_CONNECTED && (state.subscriptions&2)!=0;
                 }
             }
             can_start_=!handle_ && peer_count_!=0;host_leds_=0;
-            leds_.set_text(!hid_?"Bluetooth service unavailable.":loaded_ && !peer_count_?"Pair a computer in Bluetooth Settings.":"");
+            if(!preference_failed_)leds_.set_text(!hid_?"Bluetooth service unavailable.":loaded_ && !peer_count_?"Pair a computer in Bluetooth Settings.":"");
         }else{
             CalcKeyboardOutputStatus status{};status.struct_size=sizeof(status);
             connected_=output_ && output_->status(output_->context,&status)==CALC_OK && status.connected;
+            media_ready_=output_ && output_->struct_size>=sizeof(*output_) && output_->consumer;
             pointer_ready_=connected_;
             if(handle_ && (!connected_ || !status.armed)){pause();status_.set_text("USB DISCONNECTED - OUTPUT DISABLED");}
             if(!connected_ && enabling_){enabling_=false;status_.set_text("USB DISCONNECTED - OUTPUT DISABLED");}
@@ -279,11 +359,11 @@ private:
     const CalcBluetoothHidApi* hid_{calc_bluetooth_hid_is_available(api_)?api_->bluetooth_hid:nullptr};
     std::array<CalcBluetoothPeer,8> peers_{};std::array<std::string_view,8> names_{};
     static constexpr std::array<std::string_view,3> routes_{"USB cable","Bluetooth","USB receiver"};
-    keyboard_app::Receiver receiver_{api_};
+    calc::receiver::Receiver receiver_{api_};
     bool dongle_{},can_start_{},want_mouse_{},drawn_ready_{},drawn_busy_{};
     std::size_t peer_count_{};bool bluetooth_{},loaded_{},connected_{};
     calc::sdk::VersionedSettings<1> settings_{api_->files,"connection.pset"};
-    enum class View { initial,setup,keyboard,mouse };
+    enum class View { initial,setup,keyboard,mouse,media };
     View view_{View::initial};
     std::size_t drawn_route_{},drawn_peers_{},selected_peer_{};
     std::uint32_t start_key_{};
@@ -297,7 +377,11 @@ private:
     picoos::terminal_ui::TextLine<> destination_{9,{14,87,292,14},0x5cdbdc,background};
     picoos::terminal_ui::TextLine<> hint_{7,{14,267,292,14},0xffffff,background},footer_{10,{14,298,292,15},0xc9d4e4,background};
     picoos::terminal_ui::TextLine<> movement_{11,{14,159,292,14},0xffffff,background},clicks_{12,{14,185,292,14},0xffffff,background};
-    calc::ui::Form<9> form_;
+    picoos::terminal_ui::TextLine<> volume_{13,{14,211,292,14},0xffffff,background};
+    bool preference_failed_{},restored_mouse_{},media_{},media_ready_{},media_switch_{},media_toggle_held_{},media_pending_{},preference_active_{};
+    std::uint16_t media_usage_{};
+    char mode_path_[24]{"m0000000000000000.pset"};
+    calc::ui::Form<10> form_;
 };
 }
 extern "C" CALC_APP_EXPORT CalcResult calc_main(const CalcApi* api,const CalcLaunchInfo* launch){

@@ -61,7 +61,8 @@ int main() {
     }
     require(owner.select(a,0xfffffff0U,token)==bt::Result::ok,"wrapped deadline setup");
     owner.poll(0xfffffff0U+hid::Owner::connection_timeout_ms);
-    require(!owner.handle() && model.session_count()==0,"unconnected timeout retires across timer wrap");
+    require(owner.handle()==token && owner.advertising_allowed(),"selected LE host remains available across timer wrap");
+    owner.close(token,30);
     require(owner.select(a,0,token)==bt::Result::ok && owner.accept(token,42,1),"security timeout setup");
     owner.poll(30'001);
     require(owner.disconnect_required(30'001),"unauthenticated link cannot wait forever");

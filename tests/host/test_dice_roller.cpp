@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <vector>
 #include <string>
 #include <filesystem>
@@ -341,24 +342,89 @@ void companion_tests() {
     for(unsigned n=0;n<found;++n) {
         companion::Article a;
         require(catalog.get(n,a) && (a.year==2014 || a.year==2024),"valid article identity");
-        std::string bard;
+        std::string body;
         for(unsigned page=0;page<a.pages;++page) {
             std::array<std::uint8_t,1000> buf;
             unsigned length{};
             require(catalog.page(a,page,buf,length),"decode every article page");
             require(std::count(buf.begin(),buf.begin()+length,'\n')<20,"page height");
-            if (a.title.view()=="Bard") {
-                bard.append(reinterpret_cast<const char*>(buf.data()),length);
-                bard.push_back('\n');
-            }
+            body.append(reinterpret_cast<const char*>(buf.data()),length);
+            body.push_back('\n');
         }
         if (a.title.view()=="Bard") {
+            const auto& bard=body;
             require(bard.find("Bardic Inspiration")!=bard.npos && bard.find("Spellcasting")!=bard.npos &&
                 bard.find("Features by class level")!=bard.npos && bard.find("College of Lore")!=bard.npos,
                 "bard joins traits, subclass and level features");
             require(bard.find(a.year==2014 ? "Song of Rest" : "Words of Creation")!=bard.npos &&
                 bard.find(a.year==2014 ? "Words of Creation" : "Song of Rest")==bard.npos,"edition-specific bard");
         }
+        if (a.title.view()=="Bard Spell Slots") {
+            require(body.find("3  4 2 -")!=body.npos && body.find("4  4 3 -")!=body.npos,
+                    "bard slot table distinguishes class level and spell level");
+            require(companion::current_article_id(a.year==2014 ? 0xf3abd611u : 0xe4d74547u)==a.id,
+                    "old second-level slot bookmark resolves to its class and edition");
+        }
+        if (a.title.view()=="Greater Invisibility" && a.year==2024)
+            require(body.find("Invisible condition")!=body.npos,"spell includes its effect");
+        if (a.title.view()=="Experience Points by Challenge Rating" && a.year==2014)
+            require(body.find("1/8: 25")!=body.npos,"fractional challenge rating retains slash");
+        if (a.title.view()=="Cat" && a.year==2014)
+            require(body.find("slashing damage")!=body.npos && body.find("thunder")==body.npos &&
+                    body.find("Legendary action cost")==body.npos,"ordinary claws have one authoritative damage type");
+        if (a.title.view()=="Grappler" && a.year==2014) {
+            std::replace(body.begin(),body.end(),'\n',' ');
+            require(body.find("another grapple check")!=body.npos,"2014 pin uses a grapple check");
+        }
+        if (a.title.view()=="Augury" && a.year==2024)
+            require(body.find("25+ GP")!=body.npos && body.find("Material consumed: Yes")==body.npos,
+                    "material cost does not imply consumption");
+    }
+    require(catalog.search("Bard Spell Slots",nullptr,companion::matches,found) && found==2,"one Bard slot table per edition");
+    for (unsigned year : {2014u,2024u}) {
+        companion::Article result;
+        require(catalog.search("",nullptr,companion::matches,found,year,"Creature") &&
+                found==(year==2014 ? 325u : 331u),"all SRD creatures in the selected edition");
+        for (unsigned i=0;i<found;++i)
+            require(catalog.get(companion::matches[i],result) && result.year==year &&
+                    result.category.view()=="Creature","manual contains only matching creature stat blocks");
+        require(catalog.search("Bard Spell Slots",nullptr,companion::matches,found,year) && found==1 &&
+                catalog.get(companion::matches[0],result) && result.year==year,"title and edition intersect");
+    }
+    {
+        auto manual = std::make_unique<Ui>();
+        for(unsigned i=0;i<3;++i) manual->key(CALC_KEY_DOWN);
+        manual->key(CALC_KEY_CONFIRM); manual->type("aboleth");
+        manual->key(CALC_KEY_MENU); manual->key(CALC_KEY_MENU);
+        manual->key(CALC_KEY_CONFIRM); manual->key(CALC_KEY_CONFIRM);
+        manual->key(CALC_KEY_FUNCTION_4);
+        require(manual->run(&resources)==CALC_OK && manual->drawn.find("MONSTER MANUAL")!=manual->drawn.npos &&
+                manual->drawn.find("CR 10   AC 17   HP 150")!=manual->drawn.npos &&
+                manual->drawn.find("F4 Remove bookmark")!=manual->drawn.npos,
+                "open, search, filter and bookmark a 2024 stat block in the manual");
+        manual->capture("aboleth-2024");
+    }
+    {
+        auto fixture = std::make_unique<Ui>();
+        auto& filtered = *fixture;
+        filtered.key(CALC_KEY_DOWN); filtered.key(CALC_KEY_CONFIRM);
+        filtered.type("Bard Spell Slots"); filtered.key(CALC_KEY_MENU);
+        filtered.key(CALC_KEY_MENU); filtered.key(CALC_KEY_CONFIRM); filtered.key(CALC_KEY_CONFIRM);
+        filtered.key(CALC_KEY_FUNCTION_4); filtered.key(CALC_KEY_BACK); filtered.key(CALC_KEY_BACK);
+        filtered.key(CALC_KEY_DOWN); filtered.key(CALC_KEY_CONFIRM);
+        filtered.key(CALC_KEY_MENU); filtered.key(CALC_KEY_MENU);
+        require(filtered.run(&resources)==CALC_OK && filtered.drawn.find("2024 / Class table")!=filtered.drawn.npos &&
+                filtered.drawn.find("F1: 2014 rules")!=filtered.drawn.npos &&
+                filtered.drawn.find("No matching bookmarks")!=filtered.drawn.npos,
+                "edition filter applies typed search, carries into bookmarks and cycles from either list");
+    }
+    {
+        Ui reader;
+        reader.key(CALC_KEY_DOWN); reader.key(CALC_KEY_CONFIRM);
+        reader.type("Bard Spell Slots"); reader.key(CALC_KEY_CONFIRM); reader.key(CALC_KEY_CONFIRM);
+        require(reader.run(&resources)==CALC_OK && reader.drawn.find("Level  1 2 3")!=reader.drawn.npos,
+                "slot table headings visible in article reader");
+        reader.capture("bard-spell-slots");
     }
     require(catalog.search("maGiC MiSSile",nullptr,companion::matches,found) && found>=2,"case-insensitive title matches");
     require(catalog.search("glowing darts of magical force",nullptr,companion::matches,found) && !found,"ignore body matches");

@@ -53,13 +53,23 @@ int main(){
         2,0x01,0x06, 3,0x03,0x12,0x18, 3,0x19,0xc1,0x03,
         16,0x09,'P','i','c','o','O','S',' ','K','e','y','b','o','a','r','d'};
     require(adv==expected_keyboard_ad,"primary advertisement identifies a keyboard before connection");
+    require(interval==48 && interval_max==80 && filter==0,"fast HID discovery during enrollment");
     clock_ms+=60000;m.poll();require(!advertising && !bondable && m.activity()==Manager::Activity::idle,"pair window timeout/wrap");
-    require(m.pair_new_host(),"restart pairing");m.cancel();require(!advertising && !bondable,"cancel advertising");
-    require(m.pair_new_host(),"connect setup");connect();require(m.owns_pairing_connection(42) && pairing==1 && !advertising,"incoming connection owner");
+    require(m.host_window_expired(),"unanswered window reports no host connection");
+    require(m.pair_new_host() && !m.host_window_expired(),"restart clears timeout");m.cancel();require(!advertising && !bondable && !m.host_window_expired(),"cancel advertising");
+    require(m.pair_new_host(),"connect setup");
+    clock_ms+=59000;connect();require(m.owns_pairing_connection(42) && pairing==1 && !advertising,"incoming connection owner");
+    clock_ms+=2000;m.poll();
+    require(m.activity()==Manager::Activity::pairing && !disconnected,"late host gets a fresh pairing deadline");
     compare();require(m.activity()==Manager::Activity::confirm_code && m.passkey()==123456,"numeric comparison");
     require(m.confirm() && confirmed==1,"confirmation");paired();
     require(m.activity()==Manager::Activity::paired && m.model().saved_count()==1 &&
-        static_cast<bool>(m.model().pending_alias_prompt()) && !metadata.empty() && disconnected==1,"authenticated host saved and disconnected");
+        static_cast<bool>(m.model().pending_alias_prompt()) && !metadata.empty() && disconnected==0 && !bondable,
+        "save authenticated host, close admission and allow encrypted service discovery");
+    clock_ms+=59000;m.poll();
+    require(disconnected==0 && !m.claim_profile() && m.owns_pairing_connection(42),"host retains link without app output");
+    clock_ms+=1000;m.poll();m.poll();
+    require(disconnected==1,"unclaimed setup link released once at deadline");
     drop();require(!m.owns_pairing_connection(42) && !bondable,"pair owner released");
     require(!m.pair_new_host(),"alias prompt bypassed");
     auto peer=m.model().pending_alias_prompt();require(m.model().dismiss_alias_prompt(peer)==calc::bluetooth::Result::ok,"alias dismiss");
@@ -101,7 +111,18 @@ int main(){
     m.shutdown();m.model().reset_bluetooth();require(m.initialize(true,true),"restart Classic metadata owner");event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
     calc::bluetooth::PeerHandle restored{};
     for(std::size_t i=0;i<m.model().saved_count();++i){const auto* row=m.model().saved_peer_at(i);if(row->display_name()=="Workbench serial")restored=row->handle;}
-    require(restored && m.forget(restored) && !classic_key,"Classic alias restored and actual bond forgotten");
+    using Forget=Manager::ForgetResult;
+    require(restored && m.claim_profile(),"active profile before Forget");
+    require(m.forget(restored)==Forget::busy && classic_key,"busy Forget preserves the bond");
+    m.release_profile();
+    const auto other_bond=stored_bond;
+    clock_ms+=15'001;m.poll();event({BTSTACK_EVENT_STATE,0,HCI_STATE_OFF});
+    require(m.status()==calc::app::bluetooth::Status::sleeping,"radio idles while saved devices remain listed");
+    require(m.forget(restored)==Forget::waking && classic_key,"confirmed Forget requests wake without deleting early");
+    event({BTSTACK_EVENT_STATE,0,HCI_STATE_WORKING});
+    require(m.forget(restored)==Forget::removed && !classic_key && stored_bond==other_bond,
+            "same selection removes only its Classic key after wake");
+    require(m.forget(restored)==Forget::stale,"removed handle cannot target another entry");
     begin_classic();classic_key=true;event(classic_done);
     require(m.activity()==Manager::Activity::failed && !classic_key,"unconfirmed Classic bond discarded");
     begin_classic();event(classic_compare);require(m.confirm(),"weak Classic setup");classic_key=true;classic_key_type=UNAUTHENTICATED_COMBINATION_KEY_GENERATED_FROM_P192;event(classic_done);
@@ -116,6 +137,14 @@ int main(){
     std::vector<std::uint8_t> displayed(16);displayed[0]=SM_EVENT_PASSKEY_DISPLAY_NUMBER;displayed[2]=42;displayed[11]=1;little_endian_store_32(displayed.data(),12,234567);event(displayed,true);
     require(m.enter_passkey_on_peer() && m.passkey()==234567,"LE keyboard displays passkey");
     paired();require(m.activity()==Manager::Activity::paired,"LE passkey completion accepted with authenticated bond");drop();
+    const calc::bluetooth::Address le_identity{{0,0,0,0,0,1},calc::bluetooth::AddressKind::le_public};
+    calc::bluetooth::PeerHandle le_peer{};
+    for(std::size_t i=0;i<m.model().saved_count();++i){
+        const auto handle=m.model().saved_peer_at(i)->handle;calc::bluetooth::Address address{};
+        if(m.model().peer_address(handle,address) && address==le_identity)le_peer=handle;
+    }
+    require(le_peer && m.forget(le_peer)==Forget::removed && !stored_bond,
+            "Forget removes the exact LE bond after the remote has disconnected");
     m.shutdown();
     require(m.initialize(true,true),"standby setup");
     require(!m.request_radio(),"asynchronous radio start");

@@ -2,7 +2,7 @@
 
 Use the private repository's `main` branch for ongoing development. The [Preview 12 developer release](https://github.com/TheProfessorNQ/PicoOS/releases/tag/handoff-preview-12) contains the matching downloads for a **ClockworkPi PicoCalc with the standard Raspberry Pi Pico 2 W**. Sign in to GitHub with the account that has access to the repository.
 
-For the current firmware and apps, install Preview 18 from F5 > System Update, then use App Repo to update Keyboard, Network Scanner and App Repo itself. On the Preview 12 starter card, App Repo is still named **App Store** until its first update. [Public Preview 18](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-18)
+This source snapshot corresponds to PicoOS Preview 25, Keyboard 0.8.1 and D&D Companion 0.5.0. Install Preview 25 from F5 > System Update, then use App Repo for app updates. On the Preview 12 starter card, App Repo is named **App Store** until its first update. [Public Preview 25](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-25)
 
 | What you want to do | Download from the private release |
 | --- | --- |

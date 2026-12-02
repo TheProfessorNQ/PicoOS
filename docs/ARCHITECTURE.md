@@ -1,5 +1,7 @@
 # PicoOS Architecture
 
+2026-12-01 - Dedicated receiver input layouts belong to PicoOS apps. The paired receiver accepts bounded HID field descriptions over the existing BLE client ABI, rebuilds the USB report descriptor on commit, and forwards report IDs and payloads. Default keyboard, pointer and media operation uses the built-in layout. Profile changes use a USB detach/attach; a matching profile skips it. Layouts are volatile and supplied on connection.
+
 2026-11-24 release decision: the user promotes the installed everyday standard
 Pico 2 W build to beta without executable changes. See BETA_STATUS.md for current
 scope. Apps remain unrestricted by fixture identity; Bluetooth and other services
@@ -521,10 +523,7 @@ See [shutdown service](SHUTDOWN_SERVICE.md).
 
 Bluetooth new-host pairing is a separate bounded ownership mode from HID output.
 Only a registered HID ATT profile can make the Calc discoverable for first pair;
-confirmed secure bonding and the alias prompt precede disconnect. A separate
-explicit saved-host selection is required before any keyboard/mouse reports.
-This path is currently in the Bluetooth lab, not a public app ABI. No application
-or flash-storage format changes are made by this batch.
+after secure bonding the host can discover and subscribe to HID for up to one minute. Keyboard can take over that link only after the user selects its saved identity. The transport checks the current encryption before allowing input reports.
 
 
 ### Standard-board network updates

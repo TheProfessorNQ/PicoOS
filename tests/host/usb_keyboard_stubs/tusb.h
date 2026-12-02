@@ -4,7 +4,8 @@
 // Only the transport boundary is faked. The resident USB adapter and report
 // owner are compiled unchanged. Descriptor bytes are tested by real enumeration.
 #define TUD_HID_REPORT_DESC_KEYBOARD() 0
-#define TUD_HID_REPORT_DESC_MOUSE() 1
+#define TUD_HID_REPORT_DESC_MOUSE(...) 1
+#define TUD_HID_REPORT_DESC_CONSUMER(...) 2
 enum hid_report_type_t { HID_REPORT_TYPE_INVALID, HID_REPORT_TYPE_INPUT,
                          HID_REPORT_TYPE_OUTPUT, HID_REPORT_TYPE_FEATURE };
 bool tud_hid_n_ready(std::uint8_t instance);

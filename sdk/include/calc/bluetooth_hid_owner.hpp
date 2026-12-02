@@ -27,6 +27,9 @@ public:
     void suspend() { if (live() && !closing_) device_.suspend(session_.handle); }
     void poll(std::uint32_t now);
     void disconnected(std::uint16_t connection);
+    bool reconnect(std::uint16_t connection, std::uint32_t now);
+    void host_suspend(bool suspended);
+    bool host_suspended() const { return host_suspended_; }
     [[nodiscard]] bool disconnect_required(std::uint32_t now) const;
     [[nodiscard]] bool advertising_allowed() const;
     [[nodiscard]] bool selected_address(Address& address) const;
@@ -47,5 +50,6 @@ private:
     std::uint8_t subscriptions_{};
     bool secured_{};
     bool closing_{};
+    bool host_suspended_{};
 };
 }

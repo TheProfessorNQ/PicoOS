@@ -136,6 +136,7 @@ private:
     [[nodiscard]] LauncherAction handle_printer_settings(const hal::KeyEvent& event);
     [[nodiscard]] LauncherAction handle_share_settings(const hal::KeyEvent& event);
     [[nodiscard]] LauncherAction handle_bluetooth_settings(const hal::KeyEvent& event);
+    void finish_bluetooth_forget();
     [[nodiscard]] LauncherAction handle_pin_manager(const hal::KeyEvent& event);
     void begin_datetime_edit();
     void refresh_pin_slots();
@@ -201,7 +202,8 @@ private:
     calc::bluetooth::ScanHandle bluetooth_scan_selection_{};
     std::uint32_t bluetooth_revision_{};
     bool showing_bluetooth_scan_{};
-    bool bluetooth_forget_confirmation_{};
+    calc::bluetooth::PeerHandle bluetooth_forget_target_{};
+    std::uint64_t bluetooth_forget_deadline_{};
     std::array<char, 65U> bluetooth_status_{};
     CacheStorage application_flash_{};
     std::size_t persistent_slot_count_{};

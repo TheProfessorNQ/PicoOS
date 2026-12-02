@@ -59,7 +59,7 @@ const CalcBluetoothHidApi* HidTransport::api(){
             auto& s=*static_cast<HidTransport*>(p);const Manager::Lock lock(s.manager_);s.pump();
             auto* owner=s.classic_.owner();if(!owner)owner=&s.owner_;
             if(!session || token(owner->handle())!=session)return CALC_ERROR_INVALID_STATE;
-            *out={sizeof(*out),static_cast<std::uint32_t>(owner->state()),owner->subscriptions(),static_cast<std::uint32_t>(owner->queued())};return CALC_OK;
+            *out={sizeof(*out),owner->host_suspended()?static_cast<std::uint32_t>(CALC_BT_HID_SUSPENDED):static_cast<std::uint32_t>(owner->state()),owner->subscriptions(),static_cast<std::uint32_t>(owner->queued())};return CALC_OK;
         },
         [](void* p,std::uint32_t session,const CalcKeyboardReport* value)->CalcResult{
             if(!value || value->reserved)return CALC_ERROR_INVALID_ARGUMENT;
@@ -85,6 +85,16 @@ const CalcBluetoothHidApi* HidTransport::api(){
             auto* owner=s.classic_.owner();if(!owner)owner=&s.owner_;
             if(!session || token(owner->handle())!=session)return CALC_ERROR_INVALID_STATE;
             s.close(handle<bt::SessionHandle>(session));return CALC_OK;
+        },
+        [](void* p,std::uint32_t peer,std::uint64_t* out)->CalcResult{
+            if(!out)return CALC_ERROR_INVALID_ARGUMENT;
+            auto& s=*static_cast<HidTransport*>(p);const Manager::Lock lock(s.manager_);
+            bt::Address address{};
+            if(!s.manager_.model().peer_address(handle<bt::PeerHandle>(peer),address))return CALC_ERROR_NOT_FOUND;
+            // FNV-1a over the bonded identity, independent of enumeration order and alias.
+            std::uint64_t hash=(14695981039346656037ULL^static_cast<std::uint8_t>(address.kind))*1099511628211ULL;
+            for(auto byte:address.bytes)hash=(hash^byte)*1099511628211ULL;
+            *out=hash;return CALC_OK;
         }};
     return &api_;
 }
@@ -112,7 +122,14 @@ bool HidTransport::initialize() {
     hci_add_event_handler(&hci_);sm_add_event_handler(&sm_);
     initialized_=true;
     manager_.host_profile_ready_=true;
-    manager_.prepare_host_profile_=[](){attribute_identity("PicoOS Keyboard",Manager::keyboard_appearance);gap_scan_response_set_data(0,nullptr);};
+    manager_.prepare_host_profile_=[](){
+        // Generic GATT profiles use their own static addresses. A bonded HID
+        // host reconnects to the keyboard at the board's public address.
+        gap_random_address_set_mode(GAP_RANDOM_ADDRESS_TYPE_OFF);
+        attribute_identity("PicoOS Keyboard",Manager::keyboard_appearance);
+        gap_scan_response_set_data(0,nullptr);
+        for(auto& report:instance_->reports_)report.client_configuration_value=0;
+    };
     return true;
 }
 
@@ -126,30 +143,52 @@ bt::Result HidTransport::select(bt::PeerHandle peer, bt::SessionHandle& result) 
     const auto activity=manager_.activity();
     if(activity!=Manager::Activity::idle && activity!=Manager::Activity::paired &&
         activity!=Manager::Activity::failed) return bt::Result::busy;
-    if(claimed_ || !manager_.claim_profile(this,[](void* p){static_cast<HidTransport*>(p)->app_exit();})) return bt::Result::busy;
+    const auto existing = manager_.paired_host_connection(peer);
+    if(claimed_ || !manager_.claim_profile_link(this,[](void* p){static_cast<HidTransport*>(p)->app_exit();},existing)) return bt::Result::busy;
     claimed_=true;
-    manager_.prepare_host_profile_();
-    for(auto& report:reports_)report.client_configuration_value=0;
     bt::SessionHandle session{};
     const auto selected=owner_.select(peer,now(),session);
-    if(selected!=bt::Result::ok) {manager_.release_profile();claimed_=false;return selected;}
-    bt::Address address{};
-    if(!owner_.selected_address(address)) {owner_.close(session,now());pump();return bt::Result::invalid_handle;}
-    bd_addr_t raw{};std::copy(address.bytes.begin(),address.bytes.end(),raw);
-    gap_set_bondable_mode(0); // Reconnect only; never re-pair or overwrite a bond here.
-    if(gap_whitelist_clear()!=ERROR_CODE_SUCCESS ||
-        gap_whitelist_add(address.kind==bt::AddressKind::le_public ? BD_ADDR_TYPE_LE_PUBLIC : BD_ADDR_TYPE_LE_RANDOM,
-                          raw)!=ERROR_CODE_SUCCESS) {
-        owner_.close(session,now());pump();return bt::Result::busy;
+    if(selected!=bt::Result::ok) {
+        if(existing!=HCI_CON_HANDLE_INVALID)gap_disconnect(existing);
+        manager_.release_profile();claimed_=false;return selected;
     }
-    bd_addr_t unused{};
-    // Filter both scan and connection requests to the selected bonded identity.
-    // Privacy-address resolution remains a required counterpart hardware check.
-    gap_advertisements_set_params(0x60,0xa0,0,0,unused,7,3);
-    Manager::set_keyboard_advertising_data();
-    advertising_=true;gap_advertisements_enable(1);
+    if(existing!=HCI_CON_HANDLE_INVALID) {
+        if(!owner_.accept(session,existing,now())) {
+            gap_disconnect(existing);owner_.close(session,now());pump();return bt::Result::busy;
+        }
+        manager_.keyboard_link_={"LINK UP",0};
+        authenticate();
+        for(const auto& report:reports_)if(report.client_configuration_value & 1U)
+            static_cast<void>(owner_.subscribe(existing,report.id,true));
+        result=session;pump();return bt::Result::ok;
+    }
+    if(!advertise_selected(false)){owner_.close(session,now());pump();return bt::Result::busy;}
     result=session;
     return bt::Result::ok;
+}
+bool HidTransport::advertise_selected(bool slow) {
+    if(!slow)manager_.prepare_host_profile_();
+    bt::Address address{};
+    if(!owner_.selected_address(address))return false;
+    bd_addr_t raw{};std::copy(address.bytes.begin(),address.bytes.end(),raw);
+    gap_set_bondable_mode(0); // Reconnect only; never re-pair or overwrite a bond here.
+    if(!slow && (gap_whitelist_clear()!=ERROR_CODE_SUCCESS ||
+        gap_whitelist_add(address.kind==bt::AddressKind::le_public ? BD_ADDR_TYPE_LE_PUBLIC : BD_ADDR_TYPE_LE_RANDOM,
+                          raw)!=ERROR_CODE_SUCCESS)) {
+        return false;
+    }
+    bd_addr_t unused{};
+    // A host may actively scan with a different address before connecting.
+    // Allow scan requests; connections still require the selected allowlist entry.
+    // HID over GATT, table 5.2: undirected fast reconnect for up to 30 s.
+    stop_advertising();
+    gap_advertisements_set_params(slow?1600:32,slow?2400:48,0,0,unused,7,2);
+    Manager::set_keyboard_advertising_data();
+    manager_.keyboard_link_.stage=slow?"WAITING (LOW DUTY)":"WAITING FOR HOST";
+    slow_advertising_=slow;
+    advertising_started_=now();
+    advertising_=true;gap_advertisements_enable(1);
+    return true;
 }
 void HidTransport::stop_advertising() {
     if(advertising_) {gap_advertisements_enable(0);advertising_=false;}
@@ -157,6 +196,11 @@ void HidTransport::stop_advertising() {
 void HidTransport::pump() {
     classic_.poll();
     owner_.poll(now());
+    if(advertising_ && owner_.advertising_allowed() && !slow_advertising_ &&
+       now()-advertising_started_>=hid::Owner::connection_timeout_ms)advertise_selected(true);
+    if(owner_.host_suspended())manager_.keyboard_link_.stage="HOST SUSPENDED";
+    else if(owner_.state()==hid::State::connected && (owner_.subscriptions()&1U))
+        manager_.keyboard_link_.stage="KEYBOARD READY";
     if(!owner_.advertising_allowed()) stop_advertising();
     if(claimed_ && !owner_.handle()) {manager_.release_profile();claimed_=false;}
     const auto connection=owner_.connection();
@@ -174,6 +218,12 @@ void HidTransport::pump() {
     }
 }
 void HidTransport::poll() {
+    // Sample on the foreground thread; ATT callbacks never touch the controller bus.
+    if(battery_ && manager_.status()==Status::ready && (!sampled_battery_ || now()-last_battery_>=30'000U)){
+        const auto level=battery_();
+        const Manager::Lock lock(manager_);
+        attribute_battery_level(level);last_battery_=now();sampled_battery_=true;
+    }
     manager_.poll(); // Foreground yields also service idle deadlines while an app is open.
     const Manager::Lock lock(manager_);
     if(pair_pending_ && manager_.status()==Status::ready){
@@ -181,7 +231,7 @@ void HidTransport::poll() {
         if(initialize())static_cast<void>(manager_.pair_new_host());
     }
     if(!manager_.enabled())pair_pending_=false;
-    if(initialized_)pump();
+    if(initialized_){poll_attribute_changes();pump();}
 }
 void HidTransport::close(bt::SessionHandle session) {
     const Manager::Lock lock(manager_);
@@ -228,8 +278,9 @@ void HidTransport::authenticate() {
         identity.kind=type==BD_ADDR_TYPE_LE_PUBLIC ? bt::AddressKind::le_public : bt::AddressKind::le_random;
         std::copy_n(raw,identity.bytes.size(),identity.bytes.begin());
     }
-    static_cast<void>(owner_.secure(connection,identity,valid && gap_authenticated(connection),
-        gap_secure_connection(connection),gap_encryption_key_size(connection)));
+    const bool secured=owner_.secure(connection,identity,valid && gap_authenticated(connection),
+        gap_secure_connection(connection),gap_encryption_key_size(connection));
+    manager_.keyboard_link_.stage=secured?"ENCRYPTED":"BOND CHECK FAILED";
 }
 void HidTransport::packet(std::uint8_t type,std::uint16_t,std::uint8_t* data,std::uint16_t size) {
     if(instance_ && type==HCI_EVENT_PACKET && size>=2 && static_cast<unsigned>(data[1])+2U==size)
@@ -242,7 +293,7 @@ void HidTransport::profile_packet(std::uint8_t type,std::uint16_t,std::uint8_t* 
     if(!instance_ || type!=HCI_EVENT_PACKET || size<3 || data[0]!=HCI_EVENT_HIDS_META)return;
     const auto sub=hci_event_hids_meta_get_subevent_code(data);
     if((sub==HIDS_SUBEVENT_INPUT_REPORT_ENABLE && size==7) ||
-       ((sub==HIDS_SUBEVENT_CAN_SEND_NOW || sub==HIDS_SUBEVENT_SUSPEND) && size==5))instance_->event(data,size);
+       ((sub==HIDS_SUBEVENT_CAN_SEND_NOW || sub==HIDS_SUBEVENT_SUSPEND || sub==HIDS_SUBEVENT_EXIT_SUSPEND) && size==5))instance_->event(data,size);
 }
 void HidTransport::get_report(hci_con_handle_t handle,hid_report_type_t type,
                               std::uint16_t id,std::uint16_t size,std::uint8_t* out) {
@@ -268,7 +319,7 @@ void HidTransport::event(const std::uint8_t* data,std::uint16_t size) {
         const auto connection=gap_subevent_le_connection_complete_get_connection_handle(data);
         // Manager owns new-host pairing. Callback ordering is not assumed: a
         // connection arriving in its open window is for that owner. It never sends
-        // HID input; after saving the bond it disconnects. App output requires
+        // HID input while the central discovers services. App output requires
         // a separate, explicit selection of that saved identity.
         if(manager_.owns_pairing_connection(connection) ||
            (manager_.incoming_pairing_ && manager_.activity()==Manager::Activity::advertising)) return;
@@ -276,13 +327,18 @@ void HidTransport::event(const std::uint8_t* data,std::uint16_t size) {
             gap_disconnect(connection);return;
         }
         stop_advertising();send_pending_=disconnect_pending_=false;
+        manager_.keyboard_link_.stage="LINK UP";
         sm_request_pairing(connection); // Existing bond re-encryption with bondable mode disabled.
     }
     const auto connection=owner_.connection();
     if(connection==hid::Owner::no_connection) {pump();return;}
     if(event==HCI_EVENT_DISCONNECTION_COMPLETE && size>=6 &&
         hci_event_disconnection_complete_get_connection_handle(data)==connection) {
-        owner_.disconnected(connection);send_pending_=disconnect_pending_=false;
+        manager_.keyboard_link_.disconnect_reason=hci_event_disconnection_complete_get_reason(data);
+        send_pending_=disconnect_pending_=false;
+        if(owner_.reconnect(connection,now())) {
+            if(!advertise_selected(false))owner_.close(owner_.handle(),now());
+        } else owner_.disconnected(connection);
     } else if(event==HCI_EVENT_HIDS_META && size>=5) {
         const auto sub=hci_event_hids_meta_get_subevent_code(data);
         if(sub==HIDS_SUBEVENT_INPUT_REPORT_ENABLE && size>=7 &&
@@ -295,16 +351,20 @@ void HidTransport::event(const std::uint8_t* data,std::uint16_t size) {
                 owner_.sent(connection,hids_device_send_input_report_for_id(connection,report.id,
                     report.bytes.data(),report.size)==ERROR_CODE_SUCCESS);
         } else if(sub==HIDS_SUBEVENT_SUSPEND && hids_subevent_suspend_get_con_handle(data)==connection)
-            owner_.close(owner_.handle(),now());
+            owner_.host_suspend(true);
+        else if(sub==HIDS_SUBEVENT_EXIT_SUSPEND && hids_subevent_exit_suspend_get_con_handle(data)==connection)
+            owner_.host_suspend(false);
     } else if(hid_encryption_lost({data,size},connection)) {
+        manager_.keyboard_link_.stage="ENCRYPTION LOST";
         owner_.security_lost(connection);
     } else if(size>=4 && little_endian_read_16(data,2)==connection) {
         if(event==SM_EVENT_REENCRYPTION_COMPLETE && size>=12) {
             if(sm_event_reencryption_complete_get_status(data)==ERROR_CODE_SUCCESS)authenticate();
-            else owner_.security_lost(connection);
+            else {manager_.keyboard_link_.stage="ENCRYPTION FAILED";owner_.security_lost(connection);}
         } else if(event==SM_EVENT_JUST_WORKS_REQUEST || event==SM_EVENT_NUMERIC_COMPARISON_REQUEST ||
                   event==SM_EVENT_PASSKEY_INPUT_NUMBER || event==SM_EVENT_PASSKEY_DISPLAY_NUMBER ||
                   event==SM_EVENT_PAIRING_COMPLETE) {
+            manager_.keyboard_link_.stage="UNEXPECTED PAIRING";
             sm_bonding_decline(connection);owner_.security_lost(connection);
         }
     }

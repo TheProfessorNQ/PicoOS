@@ -13,6 +13,7 @@ int main(int argc,char** argv){
     struct Service {
         bool armed{};unsigned opens{},closes{},waiting{};bool denied{};std::vector<CalcKeyboardReport> reports;
         std::vector<calc::hid::PointerReport> mouse;
+        std::vector<std::uint32_t> media;
         CalcKeyboardOutputApi api{sizeof(api),this,
             [](void* c,CalcKeyboardOutputStatus* out)->CalcResult{auto& s=*static_cast<Service*>(c);*out={sizeof(*out),1,s.armed,0};return CALC_OK;},
             [](void* c,CalcKeyboardOutputHandle* h)->CalcResult{auto& s=*static_cast<Service*>(c);++s.opens;*h=0;
@@ -22,7 +23,8 @@ int main(int argc,char** argv){
             [](void* c,CalcKeyboardOutputHandle,const CalcKeyboardReport* r)->CalcResult{static_cast<Service*>(c)->reports.push_back(*r);return CALC_OK;},
             [](void* c,CalcKeyboardOutputHandle)->CalcResult{auto& s=*static_cast<Service*>(c);s.armed=false;++s.closes;return CALC_OK;},
             [](void* c,CalcKeyboardOutputHandle,std::uint32_t buttons,std::int32_t x,std::int32_t y,std::int32_t wheel)->CalcResult{
-                static_cast<Service*>(c)->mouse.push_back({static_cast<std::uint8_t>(buttons),static_cast<std::int8_t>(x),static_cast<std::int8_t>(y),static_cast<std::int8_t>(wheel),0});return CALC_OK;}};
+                static_cast<Service*>(c)->mouse.push_back({static_cast<std::uint8_t>(buttons),static_cast<std::int8_t>(x),static_cast<std::int8_t>(y),static_cast<std::int8_t>(wheel),0});return CALC_OK;},
+            [](void* c,std::uint32_t,std::uint32_t usage)->CalcResult{static_cast<Service*>(c)->media.push_back(usage);return CALC_OK;}};
     } service;
     Harness h;h.configure_api=[&](CalcApi& api){api.keyboard_output=&service.api;api.capabilities|=CALC_CAPABILITY_KEYBOARD_OUTPUT;};
     const CalcInputEvent down{sizeof(CalcInputEvent),CALC_INPUT_EVENT_KEY_DOWN,0,0,'a',0};
@@ -77,6 +79,7 @@ int main(int argc,char** argv){
     struct Bluetooth {
         unsigned selected{},closes{};bool active{};std::vector<CalcKeyboardReport> reports;
         std::vector<calc::hid::PointerReport> mouse;
+        std::vector<std::uint32_t> media;
         CalcBluetoothHidApi api{sizeof(api),this,
             [](void*,std::uint32_t index,CalcBluetoothPeer* out)->CalcResult{
                 if(index>1)return CALC_ERROR_NOT_FOUND;
@@ -85,14 +88,15 @@ int main(int argc,char** argv){
                 auto& s=*static_cast<Bluetooth*>(p);s.selected=peer;s.active=true;*out=42;return CALC_OK;},
             [](void* p,std::uint32_t,CalcBluetoothHidStatus* out)->CalcResult{
                 if(!static_cast<Bluetooth*>(p)->active)return CALC_ERROR_INVALID_STATE;
-                *out={sizeof(*out),CALC_BT_HID_CONNECTED,3,0};return CALC_OK;},
+                *out={sizeof(*out),CALC_BT_HID_CONNECTED,7,0};return CALC_OK;},
             [](void* p,std::uint32_t,const CalcKeyboardReport* report)->CalcResult{
                 static_cast<Bluetooth*>(p)->reports.push_back(*report);return CALC_OK;},
             [](void* p,std::uint32_t,std::uint32_t buttons,std::int32_t x,std::int32_t y,std::int32_t wheel)->CalcResult{
                 static_cast<Bluetooth*>(p)->mouse.push_back({static_cast<std::uint8_t>(buttons),static_cast<std::int8_t>(x),static_cast<std::int8_t>(y),static_cast<std::int8_t>(wheel),0});return CALC_OK;},
-            [](void*,std::uint32_t,std::uint32_t)->CalcResult{return CALC_ERROR_UNSUPPORTED;},
+            [](void* c,std::uint32_t,std::uint32_t usage)->CalcResult{static_cast<Bluetooth*>(c)->media.push_back(usage);return CALC_OK;},
             [](void*,std::uint32_t,const CalcGamepadReport*)->CalcResult{return CALC_ERROR_UNSUPPORTED;},
-            [](void* p,std::uint32_t)->CalcResult{auto& s=*static_cast<Bluetooth*>(p);s.active=false;++s.closes;return CALC_OK;}};
+            [](void* p,std::uint32_t)->CalcResult{auto& s=*static_cast<Bluetooth*>(p);s.active=false;++s.closes;return CALC_OK;},
+            [](void*,std::uint32_t peer,std::uint64_t* out)->CalcResult{*out=peer;return CALC_OK;}};
     } bluetooth;
     Harness ble;ble.configure_api=[&](CalcApi& api){api.bluetooth_hid=&bluetooth.api;api.capabilities|=CALC_CAPABILITY_BLUETOOTH_HID;};
     ble.events={key(CALC_KEY_DOWN),key(CALC_KEY_RIGHT),key(CALC_KEY_CONFIRM),left_up,down,up,{},key(CALC_KEY_BREAK),{}};
@@ -115,6 +119,27 @@ int main(int argc,char** argv){
     bool bt_moved=false,bt_right=false;
     for(const auto& p:bt_mouse.mouse){bt_moved|=p.x>0;bt_right|=p.buttons==2;}
     require(bt_moved && bt_right && bt_mouse.closes==1 && bt_mouse.reports.empty(),"F2 starts mouse directly without sending F2");
+    auto media_toggle=toggle, media_up=toggle_up;
+    media_toggle.codepoint=media_up.codepoint='[';
+    auto f1=key(CALC_KEY_MENU), f1_up=f1;f1_up.type=CALC_INPUT_EVENT_KEY_UP;
+    Harness tv;tv.configure_api=ble.configure_api;tv.files=ble.files;
+    tv.events={key(CALC_KEY_CONFIRM),left_up,media_toggle,text('['),media_up,f1,f1,f1_up,down,up,right,right_up,{}};
+    tv.run();
+    require(bluetooth.media==std::vector<std::uint32_t>{0xcd,0},"TV receives one play/pause press and release");
+    require(bluetooth.reports[bluetooth.reports.size()-4].keys[0]==4 &&
+            bluetooth.reports[bluetooth.reports.size()-2].keys[0]==79,"typing and arrows retained in media mode");
+    Harness reconnect;reconnect.configure_api=tv.configure_api;reconnect.files=tv.files;
+    reconnect.events={key(CALC_KEY_CONFIRM),left_up,f1,f1_up,{}};reconnect.run();
+    require(bluetooth.media.size()==4,"media mode restored on same bond");
+    Harness other;other.configure_api=tv.configure_api;other.files=tv.files;
+    other.events={key(CALC_KEY_RIGHT),key(CALC_KEY_CONFIRM),left_up,f1,f1_up,{}};other.run();
+    require(bluetooth.media.size()==4 && bluetooth.reports[bluetooth.reports.size()-2].keys[0]==58,
+            "another Bluetooth host defaults to keyboard");
+    Harness wired;wired.configure_api=h.configure_api;
+    wired.events={key(CALC_KEY_CONFIRM),left_up,media_toggle,media_up,key(CALC_KEY_HOME)};
+    auto home_up=key(CALC_KEY_HOME);home_up.type=CALC_INPUT_EVENT_KEY_UP;
+    wired.events.push_back(home_up);wired.run();
+    require(service.media==std::vector<std::uint32_t>{0x223,0},"USB Home press and release");
     struct PairFixture {
         unsigned saved{},selected{},opens{};
         bool multiple{},disabled{};

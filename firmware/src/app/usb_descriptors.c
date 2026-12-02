@@ -110,7 +110,7 @@ static const tusb_desc_device_t usbd_desc_device = {
     .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
     .idVendor = USBD_VID,
     .idProduct = USBD_PID,
-    .bcdDevice = 0x0223,
+    .bcdDevice = 0x0224,
     .iManufacturer = USBD_STR_MANUF,
     .iProduct = USBD_STR_PRODUCT,
     .iSerialNumber = USBD_STR_SERIAL,
@@ -118,7 +118,7 @@ static const tusb_desc_device_t usbd_desc_device = {
 };
 
 static const uint8_t keyboard_report[] = { TUD_HID_REPORT_DESC_KEYBOARD() };
-static const uint8_t pointer_report[] = { TUD_HID_REPORT_DESC_MOUSE() };
+static const uint8_t pointer_report[] = { TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(1)), TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(2)) };
 static const uint8_t usbd_desc_cfg[USBD_DESC_LEN] = {
     TUD_CONFIG_DESCRIPTOR(1, USBD_ITF_MAX, USBD_STR_0, USBD_DESC_LEN,
         USBD_CONFIGURATION_DESCRIPTOR_ATTRIBUTE | TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, USBD_MAX_POWER_MA),

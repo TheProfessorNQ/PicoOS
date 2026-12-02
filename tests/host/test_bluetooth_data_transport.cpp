@@ -3,6 +3,7 @@
 #include "bluetooth_stubs/radio_fixture.hpp"
 #include "picoos_profiles.h"
 #include "app/bluetooth_hid_transport.hpp"
+#include "app/bluetooth_attributes.hpp"
 #include "bluetooth_stubs/classic_hid_fixture.hpp"
 #include <ble/att_db.h>
 #include <ble/core.h>
@@ -64,6 +65,11 @@ bool gap_secure_connection(hci_con_handle_t){return true;}
 std::uint8_t gap_encryption_key_size(hci_con_handle_t){return 16;}
 std::uint8_t gap_whitelist_clear(){return 0;}
 std::uint8_t gap_whitelist_add(bd_addr_type_t,const bd_addr_t){return 0;}
+std::vector<std::uint8_t> indicated;
+std::uint8_t att_server_indicate(hci_con_handle_t handle,std::uint16_t attr,const std::uint8_t* bytes,std::uint16_t size){
+    require(handle==42 && attr==ATT_CHARACTERISTIC_2A05_01_VALUE_HANDLE,"cache indication for subscribed host");
+    indicated.assign(bytes,bytes+size);return ERROR_CODE_SUCCESS;
+}
 std::uint16_t att_server_get_mtu(hci_con_handle_t){return connection.mtu;}
 std::uint8_t att_server_notify(hci_con_handle_t handle,std::uint16_t attribute,const std::uint8_t* bytes,std::uint16_t size){
     require(handle==42 && attribute!=0 && size<=20,"notification handle/MTU");
@@ -153,6 +159,11 @@ int main(){
     require(public_hid->peer(public_hid->context,0,&listed)==CALC_OK && std::string_view(listed.name)=="Test PC","public API lists named saved host");
     std::uint32_t hid_session{};
     require(public_hid->open(public_hid->context,listed.token,&hid_session)==CALC_OK && hid_session,"public explicit target opens HID without reset");
+    require(address_mode==GAP_RANDOM_ADDRESS_TYPE_OFF && advertising && filter==2 && !bondable && interval==32 && interval_max==48,
+        "saved keyboard identity restored after generic GATT; scans open, connections filtered");
+    clock_ms+=calc::bluetooth::hid::Owner::connection_timeout_ms;
+    hid.poll();
+    require(advertising && interval==1600 && interval_max==2400 && filter==2,"same session survives fast to slow reconnect");
     require(!manager.set_enabled(false),"cannot power off an owned app session");
     CalcKeyboardReport key{};key.keys[0]=4;
     require(public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_ERROR_WOULD_BLOCK,"no input before secure subscription");
@@ -162,12 +173,47 @@ int main(){
     require(disconnected==links_before,"inactive data does not disconnect HID");
     std::vector<std::uint8_t> secure(12);secure[0]=SM_EVENT_REENCRYPTION_COMPLETE;secure[2]=42;event(secure,true);
     connection.authenticated=connection.secure_connection=1;connection.encryption_key_size=16;
+    calc::app::bluetooth::attribute_battery_level(78);
+    auto read_handle=[](std::uint16_t handle){
+        return request({ATT_READ_REQUEST,static_cast<std::uint8_t>(handle),static_cast<std::uint8_t>(handle>>8)});
+    };
+    require(read_handle(ATT_CHARACTERISTIC_2A19_01_VALUE_HANDLE)==std::vector<std::uint8_t>{ATT_READ_RESPONSE,78},"live BAS percentage");
+    require(read_handle(ATT_CHARACTERISTIC_2A50_01_VALUE_HANDLE)==std::vector<std::uint8_t>({ATT_READ_RESPONSE,2,0x8a,0x2e,9,0,0x24,2}),"DIS PnP ID");
+    require(read_handle(ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_HID_INFORMATION_01_VALUE_HANDLE).back()==0,"on-demand HID does not promise background availability");
+    constexpr auto changed=ATT_CHARACTERISTIC_2A05_01_VALUE_HANDLE;
+    constexpr auto ccc=ATT_CHARACTERISTIC_2A05_01_CLIENT_CONFIGURATION_HANDLE;
+    const std::uint8_t subscribe_indications[]{2,0};
+    require(write_value(ATT_WRITE_REQUEST,ccc,subscribe_indications)==std::vector<std::uint8_t>{ATT_WRITE_RESPONSE},"cache subscription");
+    hid.poll();require(indicated.empty() && schema_stamps.size()==1,"first discovery records schema without interrupting pairing");
+    schema_stamps.begin()->second.back()^=1; // Simulate a previously acknowledged firmware layout.
+    write_value(ATT_WRITE_REQUEST,ccc,subscribe_indications);hid.poll();
+    require(indicated==std::vector<std::uint8_t>({1,0,255,255}),"invalidate full old cache on schema change");
+    std::uint8_t ack[]{ATT_EVENT_HANDLE_VALUE_INDICATION_COMPLETE,5,0,42,0,static_cast<std::uint8_t>(changed),0};
+    for(auto* handler:services)if(handler->start_handle==changed)handler->packet_handler(HCI_EVENT_PACKET,0,ack,sizeof(ack));
+    indicated.clear();
+    write_value(ATT_WRITE_REQUEST,ccc,subscribe_indications);hid.poll();
+    require(indicated.empty(),"acknowledged unchanged schema needs no second indication");
     const std::uint8_t enable[]{1,0};
     require(write_value(ATT_WRITE_REQUEST,ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_REPORT_01_CLIENT_CONFIGURATION_HANDLE,enable)==std::vector<std::uint8_t>{ATT_WRITE_RESPONSE},"HID subscribe");
     CalcBluetoothHidStatus hs{};hs.struct_size=sizeof(hs);
     require(public_hid->status(public_hid->context,hid_session,&hs)==CALC_OK && hs.state==CALC_BT_HID_CONNECTED && (hs.subscriptions&1),"public status exposes secure connected subscription");
+    require(std::string_view(manager.keyboard_link_status().stage)=="KEYBOARD READY","keyboard notification subscription recorded");
     require(public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_OK,"public secure HID key");
     drain_one();require(sent.back().size()==8 && sent.back()[2]==4,"real HID report after profile switch");
+    constexpr auto control=ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_HID_CONTROL_POINT_01_VALUE_HANDLE;
+    const std::uint8_t sleep[]{0},wake[]{1};
+    write_value(ATT_WRITE_COMMAND,control,sleep);
+    require(public_hid->status(public_hid->context,hid_session,&hs)==CALC_OK && hs.state==CALC_BT_HID_SUSPENDED &&
+        public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_ERROR_WOULD_BLOCK && !pending,
+        "host suspend retains link and suppresses input");
+    write_value(ATT_WRITE_COMMAND,control,wake);drain_one();
+    require(sent.back()[2]==0,"resume sends neutral state");
+    drop();require(advertising && interval==32 && filter==2,"link loss restarts fast advertising for same host");
+    require(public_hid->status(public_hid->context,hid_session,&hs)==CALC_OK && hs.state==CALC_BT_HID_WAITING &&
+        hs.subscriptions==0,"release old reports and retain selected session");
+    connect();event(secure,true);
+    write_value(ATT_WRITE_REQUEST,ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_REPORT_01_CLIENT_CONFIGURATION_HANDLE,enable);
+    require(public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_OK,"existing app token works after secure reconnect");drain_one();
     CalcGamepadReport pad{0x8001,0,-127,127,0,-1};
     require(public_hid->gamepad(public_hid->context,hid_session,&pad)==CALC_ERROR_WOULD_BLOCK,"gamepad requires its own subscription");
     require(write_value(ATT_WRITE_REQUEST,ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_REPORT_04_CLIENT_CONFIGURATION_HANDLE,enable)==std::vector<std::uint8_t>{ATT_WRITE_RESPONSE},"gamepad subscribe through real ATT");
@@ -179,7 +225,29 @@ int main(){
     drain_one();require(sent.back()==std::vector<std::uint8_t>(6,0),"gamepad neutral on exit");
     pending=nullptr;drop();
     require(public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_ERROR_INVALID_STATE,"app exit revokes public token");
-    require(att_initializations==1 && services.size()==2,"stable single ATT database and two handlers across switches");
+    require(att_initializations==1 && services.size()==3,"stable single ATT database and two handlers across switches");
+    require(manager.forget(peer)==Manager::ForgetResult::removed,"fresh host enrollment starts without a saved bond");
+    const auto before_host_setup=disconnected;
+    require(manager.pair_new_host(),"open host enrollment");
+    connect();compare();require(manager.confirm(),"confirm matching host code");paired();
+    require(disconnected==before_host_setup && !bondable,"host remains connected after bond storage");
+    const auto map_handle=ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_REPORT_MAP_01_VALUE_HANDLE;
+    response=request({ATT_READ_REQUEST,static_cast<uint8_t>(map_handle),static_cast<uint8_t>(map_handle>>8)});
+    require(response.size()>1 && response.front()==ATT_READ_RESPONSE,"host can discover report map after pairing");
+    require(write_value(ATT_WRITE_REQUEST,ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_REPORT_01_CLIENT_CONFIGURATION_HANDLE,enable)==std::vector<std::uint8_t>{ATT_WRITE_RESPONSE},"host subscribes during setup");
+    require(public_hid->keyboard(public_hid->context,hid_session,&key)==CALC_ERROR_INVALID_STATE,"setup alone cannot send input");
+    const auto prompt=manager.model().pending_alias_prompt();
+    require(prompt && manager.model().dismiss_alias_prompt(prompt)==calc::bluetooth::Result::ok,"accept saved device name");
+    require(public_hid->peer(public_hid->context,0,&listed)==CALC_OK,"enumerate the newly bonded host");
+    uint32_t fresh_session{};
+    require(public_hid->open(public_hid->context,0xffff,&fresh_session)!=CALC_OK && manager.owns_pairing_connection(42),"another target cannot take the setup link");
+    require(public_hid->open(public_hid->context,listed.token,&fresh_session)==CALC_OK && fresh_session && !advertising && !manager.owns_pairing_connection(42),"explicit selection takes existing host link");
+    require(public_hid->status(public_hid->context,fresh_session,&hs)==CALC_OK && hs.state==CALC_BT_HID_CONNECTED && hs.subscriptions==1,"only current host subscriptions retained");
+    require(public_hid->keyboard(public_hid->context,fresh_session,&key)==CALC_OK,"keyboard works without a second connection");
+    drain_one();require(sent.back()[2]==4,"report delivered on same link");
+    require(public_hid->close(public_hid->context,fresh_session)==CALC_OK,"close adopted link");
+    drain_one();pending=nullptr;event({HCI_EVENT_DISCONNECTION_COMPLETE,0,0,42,0,0x13});
+    require(manager.keyboard_link_status().disconnect_reason==0x13 && std::string_view(manager.keyboard_link_status().stage)=="KEYBOARD READY","preserve last stage and controller disconnect reason");
     // A completely unrelated two-service application, supplied at runtime.
     const auto previous_address=std::array<std::uint8_t,6>{random_address[0],random_address[1],random_address[2],random_address[3],random_address[4],random_address[5]};
     auto custom=d::example_profile();custom.services[0][0]=0x77;custom.service_count=2;std::copy_n(custom.services[0],16,custom.services[1]);custom.services[1][3]=9;

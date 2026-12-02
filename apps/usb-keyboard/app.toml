@@ -1,6 +1,6 @@
 id = "7ebc4af7-77cd-4e5b-b8c9-98f485a9650c"
 name = "Keyboard"
-version = "0.6.0"
+version = "0.8.1"
 author = "PicoOS Developer"
 description = "Keyboard and arrow-key mouse over USB, a saved Bluetooth host or a paired USB receiver."
 

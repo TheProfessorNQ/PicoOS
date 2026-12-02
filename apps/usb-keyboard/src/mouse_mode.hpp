@@ -7,7 +7,8 @@ struct Motion { std::uint32_t buttons{};std::int32_t x{},y{}; };
 class MouseMode {
 public:
     bool active()const{return active_;}
-    void start(){active_=true;}
+    void set_active(bool active){active_=active;blocked_=held_;dirty_=initial_step_=false;next_=started_=0;}
+    void start(){set_active(true);}
     void reset(){active_=toggle_held_=dirty_=initial_step_=false;held_=blocked_=0;next_=started_=0;}
     // Process before keyboard mapping: consume Ctrl+] and its TEXT/UP/repeat.
     bool toggle(const CalcInputEvent& e){
@@ -15,7 +16,7 @@ public:
         if(e.type==CALC_INPUT_EVENT_KEY_UP){const bool consumed=toggle_held_;toggle_held_=false;return consumed;}
         if(toggle_held_)return true;
         if(e.type!=CALC_INPUT_EVENT_KEY_DOWN || !(e.modifiers&CALC_INPUT_MODIFIER_CONTROL))return false;
-        toggle_held_=true;active_=!active_;blocked_=held_;dirty_=initial_step_=false;next_=started_=0;
+        toggle_held_=true;set_active(!active_);
         return true;
     }
     // Track physical mouse keys in either mode; blocked keys need a fresh press

@@ -20,6 +20,8 @@ namespace calc::app::bluetooth {
 // Call only for a complete, successful GAP connection event (at least 36 bytes).
 bool selected_le_peer(const std::uint8_t* packet, const calc::bluetooth::Address& target);
 
+inline constexpr std::uint32_t hid_schema_tag_base=0x50485300U;
+
 enum class Status : std::uint8_t {
     disabled,
     radio_unavailable,
@@ -75,7 +77,8 @@ public:
     static void receiver_security(bool enable);
     [[nodiscard]] bool confirm();
     [[nodiscard]] bool persist_alias(calc::bluetooth::PeerHandle peer);
-    [[nodiscard]] bool forget(calc::bluetooth::PeerHandle peer);
+    enum class ForgetResult { removed, waking, unavailable, busy, stale, storage_error };
+    [[nodiscard]] ForgetResult forget(calc::bluetooth::PeerHandle peer);
     // Profile ownership outlives app-token revocation until its link is closed.
     // Optional cleanup belongs to a resident transport, never to an app binary.
     [[nodiscard]] bool claim_profile(void* context=nullptr, void (*cleanup)(void*)=nullptr);
@@ -86,6 +89,12 @@ public:
     [[nodiscard]] bool owns_profile(const void* owner) const {return profile_owned_ && profile_context_==owner;}
     [[nodiscard]] bool profile_owned() const {return profile_owned_;}
     [[nodiscard]] Activity activity() const { return activity_; }
+    [[nodiscard]] bool host_window_expired() const { return host_window_expired_; }
+    struct KeyboardLinkStatus {
+        const char* stage{};
+        std::uint8_t disconnect_reason{};
+    };
+    [[nodiscard]] KeyboardLinkStatus keyboard_link_status() const { return keyboard_link_; }
     [[nodiscard]] std::uint32_t passkey() const { return passkey_; }
     [[nodiscard]] bool enter_passkey_on_peer() const {return passkey_entry_;}
     [[nodiscard]] std::uint32_t revision() const { return revision_; }
@@ -105,6 +114,9 @@ private:
                        std::uint16_t size);
     void finish_scan();
     void stop_pairing();
+    void finish_le_bond();
+    hci_con_handle_t paired_host_connection(calc::bluetooth::PeerHandle peer) const;
+    bool claim_profile_link(void* context, void (*cleanup)(void*), hci_con_handle_t connection);
     void publish_bond(int index);
     void restore_bonds();
     void publish_classic_bond();
@@ -137,6 +149,8 @@ private:
     void* profile_context_{};
     void (*profile_cleanup_)(void*){};
     bool host_profile_ready_{}, incoming_pairing_{};
+    bool host_window_expired_{};
+    KeyboardLinkStatus keyboard_link_{};
     bool classic_pairing_{};
     bool passkey_entry_{};
     bool enrolling_receiver_{};

@@ -392,6 +392,9 @@ void Manager::handle_packet(const std::uint8_t packet_type,
             std::array<char,32> fallback{};
             const auto name=fallback_name(address_from(raw,kind==0 ? AddressKind::le_public : AddressKind::le_random),fallback);
             pending_name_.fill(0);std::copy(name.begin(),name.end(),pending_name_.begin());
+            // A host can connect near the end of discovery. Give the security
+            // exchange its own deadline once the incoming link exists.
+            deadline_ = now_ms() + 60'000U;
             set_activity(Activity::pairing);sm_request_pairing(connection_);return;
         }
         if (activity_ != Activity::connecting && activity_ != Activity::closing) return;
@@ -464,7 +467,7 @@ void Manager::handle_packet(const std::uint8_t packet_type,
         if (sm_event_pairing_complete_get_status(packet) == ERROR_CODE_SUCCESS && confirmed_)
             publish_bond(sm_le_device_index(connection_));
         else set_activity(Activity::failed);
-        gap_disconnect(connection_);
+        finish_le_bond();
     } else if (event == SM_EVENT_REENCRYPTION_COMPLETE && size >= 12U) {
         const int index = sm_le_device_index(connection_);
         Address identity{};
@@ -484,8 +487,27 @@ void Manager::handle_packet(const std::uint8_t packet_type,
             set_activity(Activity::paired);
         else
             set_activity(Activity::failed);
+        finish_le_bond();
+    }
+}
+
+void Manager::finish_le_bond() {
+    gap_set_bondable_mode(0);
+    if (incoming_pairing_ && activity_ == Activity::paired) {
+        // The central can read the HID report map and subscribe after SMP completes.
+        deadline_ = now_ms() + 60'000U;
+    } else {
         gap_disconnect(connection_);
     }
+}
+
+hci_con_handle_t Manager::paired_host_connection(calc::bluetooth::PeerHandle peer) const {
+    Address selected{}, bonded{};
+    if (incoming_pairing_ && activity_ == Activity::paired && !timed_out(deadline_) &&
+        connection_ != HCI_CON_HANDLE_INVALID && !model_.pending_alias_prompt() &&
+        model_.peer_address(peer, selected) && bond_identity(sm_le_device_index(connection_), bonded) &&
+        selected == bonded) return connection_;
+    return HCI_CON_HANDLE_INVALID;
 }
 
 void Manager::poll() {
@@ -503,11 +525,17 @@ void Manager::poll() {
         if(hci_power_control(HCI_POWER_OFF)!=0)status_=Status::failed;
     }
     if (activity_ == Activity::scanning && timed_out(deadline_)) finish_scan();
-    if ((activity_ == Activity::advertising || activity_ == Activity::connecting || activity_ == Activity::pairing ||
+    if (activity_ == Activity::advertising && timed_out(deadline_)) {
+        stop_pairing();
+        host_window_expired_ = true;
+    }
+    if ((activity_ == Activity::connecting || activity_ == Activity::pairing ||
          activity_ == Activity::confirm_code) && timed_out(deadline_)) stop_pairing();
+    if (incoming_pairing_ && activity_ == Activity::paired && timed_out(deadline_)) stop_pairing();
 }
 
 void Manager::set_activity(Activity activity) {
+    if (activity != Activity::idle) host_window_expired_ = false;
     if(enrolling_receiver_ && (activity==Activity::idle || activity==Activity::failed ||
        activity==Activity::paired || activity==Activity::closing)){
         enrolling_receiver_=false;receiver_security(false);
@@ -562,7 +590,7 @@ bool Manager::pair_new_host() {
     bd_addr_t unused{};
     // Open admission exists only in this user-requested pairing window.
     // Normal profile selection keeps its identity whitelist.
-    gap_advertisements_set_params(0x60,0xa0,0,0,unused,7,0);
+    gap_advertisements_set_params(48,80,0,0,unused,7,0); // HID discovery: 30-50 ms
     set_keyboard_advertising_data();
     gap_set_bondable_mode(1);confirmed_=false;incoming_pairing_=true;
     deadline_=now_ms()+60'000U;
@@ -779,44 +807,62 @@ bool Manager::persist_alias(calc::bluetooth::PeerHandle peer) {
     return false;
 }
 
-bool Manager::forget(calc::bluetooth::PeerHandle peer) {
+Manager::ForgetResult Manager::forget(calc::bluetooth::PeerHandle peer) {
     const Lock lock(*this);
     Address address{};
-    if (status_ != Status::ready || profile_owned_ || connection_ != HCI_CON_HANDLE_INVALID ||
-        model_.session_count() != 0U || !model_.peer_address(peer, address)) return false;
+    if (!model_.peer_address(peer, address)) return ForgetResult::stale;
+    if (standby_ || !enabled()) return ForgetResult::unavailable;
+    if (profile_owned_ || connection_ != HCI_CON_HANDLE_INVALID || model_.session_count() ||
+        (activity_!=Activity::idle && activity_!=Activity::paired && activity_!=Activity::failed))
+        return ForgetResult::busy;
+    if (!request_radio()) return status_==Status::initializing || status_==Status::stopping
+        ? ForgetResult::waking : ForgetResult::unavailable;
     const btstack_tlv_t* tlv{};
     void* context{};
     btstack_tlv_get_instance(&tlv, &context);
-    if (tlv == nullptr) return false;
+    if (tlv == nullptr) return ForgetResult::storage_error;
+    bd_addr_t raw{};std::copy(address.bytes.begin(),address.bytes.end(),raw);
     if(address.kind==AddressKind::classic){
-        const auto slot=classic_slot(address,false);bd_addr_t raw{};std::copy(address.bytes.begin(),address.bytes.end(),raw);
-        gap_drop_link_key_for_bd_addr(raw);if(classic_bond(address))return false;
+        const auto slot=classic_slot(address,false);
+        gap_drop_link_key_for_bd_addr(raw);
+        link_key_t key{};link_key_type_t type{};
+        if(gap_get_link_key_for_bd_addr(raw,key,&type))return ForgetResult::storage_error;
         if(slot>=0)tlv->delete_tag(context,classic_metadata_tag+static_cast<std::uint32_t>(slot));
-        ++revision_;return model_.forget_peer(peer)==calc::bluetooth::Result::ok;
+    }else{
+        const auto type=address.kind==AddressKind::le_public?BD_ADDR_TYPE_LE_PUBLIC:BD_ADDR_TYPE_LE_RANDOM;
+        for(int index=0;index<le_device_db_max_count();++index){
+            int kind{};bd_addr_t stored{};
+            le_device_db_info(index,&kind,stored,nullptr);
+            if(kind!=type || !std::equal(address.bytes.begin(),address.bytes.end(),stored))continue;
+            gap_delete_bonding(type,raw);
+            le_device_db_info(index,&kind,stored,nullptr);
+            if(kind!=BD_ADDR_TYPE_UNKNOWN)return ForgetResult::storage_error;
+            tlv->delete_tag(context,metadata_tag+static_cast<std::uint32_t>(index));
+            tlv->delete_tag(context,receiver_tag+static_cast<std::uint32_t>(index));
+            tlv->delete_tag(context,hid_schema_tag_base+static_cast<unsigned>(index));
+        }
     }
-    for (int index = 0; index < le_device_db_max_count(); ++index) {
-        Address identity{};
-        if (!bond_identity(index, identity) || identity != address) continue;
-        // Remove and check the actual bond first. A stale name record alone
-        // never restores a peer.
-        le_device_db_remove(index);
-        if (bond_identity(index, identity)) return false;
-        tlv->delete_tag(context, metadata_tag + static_cast<std::uint32_t>(index));
-        ++revision_;
-        return model_.forget_peer(peer) == calc::bluetooth::Result::ok;
-    }
-    return false;
+    if(model_.forget_peer(peer)!=calc::bluetooth::Result::ok)return ForgetResult::stale;
+    ++revision_;
+    return ForgetResult::removed;
 }
 
 bool Manager::claim_profile(void* context, void (*cleanup)(void*)) {
+    return claim_profile_link(context, cleanup, HCI_CON_HANDLE_INVALID);
+}
+bool Manager::claim_profile_link(void* context, void (*cleanup)(void*), hci_con_handle_t connection) {
     const Lock lock(*this);
     if(!request_radio())return false;
     if (profile_owned_ || status_ != Status::ready || classic_inquiry_ ||
-        connection_ != HCI_CON_HANDLE_INVALID || model_.session_count() != 0 ||
+        connection_ != connection || model_.session_count() != 0 ||
         (activity_ != Activity::idle && activity_ != Activity::paired && activity_ != Activity::failed))
         return false;
     profile_owned_ = true;
     profile_context_=context;profile_cleanup_=cleanup;
+    if (connection != HCI_CON_HANDLE_INVALID) {
+        incoming_pairing_ = false;
+        connection_ = HCI_CON_HANDLE_INVALID;
+    }
     return true;
 }
 void Manager::release_profile() {

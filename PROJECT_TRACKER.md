@@ -1,12 +1,46 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- The planned joystick accessory will drive the existing relative mouse output in Keyboard. Receiver mouse movement has passed on Windows. Custom HID layouts are an independent SDK capability.
+
+- 2026-12-02 - Both shop Raytac receivers now run the app-defined HID profile build. Windows started keyboard, mouse and Consumer Control on each. The user confirmed Play/Pause worked on the PC through a receiver.
+
+- 2026-12-02 - D&D Companion 0.5.0 is in App Repo. Monster Manual opens 656 edition-specific SRD stat blocks. Next device check: open a familiar monster from the manual.
+
+- 2026-12-02 - D&D Companion 0.4.1 adds an F1 edition filter shared by both article lists during the session. Standard package and host reader checks passed. Next device check: search for Bard Spell Slots in either edition.
+
+- 2026-12-02 - D&D Companion 0.4.0 packages 4,202 audited 2014/2024 articles. Spell slots now use a two-page class table per edition. Next on the Calc: open the update from App Repo and browse a familiar class.
+
+- Preview 25 and Keyboard 0.8.1 published. Next acceptance is one existing Google TV bond reconnect and one arrow key.
+
+- Preview 24 published with the Bluetooth Forget wake fix. Next device check can wait until a pairing needs removal.
+
+- 2026-12-01 - Dedicated receiver input layouts belong to PicoOS apps. The paired receiver accepts bounded HID field descriptions over the existing BLE client ABI, rebuilds the USB report descriptor on commit, and forwards report IDs and payloads. Default keyboard, pointer and media operation uses the built-in layout. Profile changes use a USB detach/attach; a matching profile skips it. Layouts are volatile and supplied on connection. Keyboard 0.8.0 is published in App Repo (99799b3). Standard Pico 2 W package/stack checks and Raytac UF2 build/verification passed. Host tests cover a joystick descriptor and report bytes, rejection of incomplete/oversized fields, commit retry and keyboard UI. Next: install the receiver image at the shop and confirm the host enumerates the default and changed layouts. Physical acceptance pending.
+
+- 2026-12-01 - Standard Pico 2 W Preview 23 and Keyboard 0.7.0 published. The user confirmed the home Google TV connected on its first attempt with Preview 22. Media mode forwards typing and arrows, maps Esc/Home/F1-F5 to consumer controls, and restores the last mode per bonded direct Bluetooth host. USB cable and receiver sessions default to keyboard. Next: check a media key and saved mode on the TV, then install and exercise the Raytac receiver UF2 at the shop.
+
+- 2026-12-01 - Published standard firmware Preview 22 for BLE HID reconnection. Home Google TV paired on try three with build 21 and reconnected after five or six attempts. Direct host input reliability remains unverified. Next: one saved-host reconnect and an arrow key on Preview 22. F5 > Bluetooth retains the last BLE HID stage and controller disconnect reason until the next attempt or reboot.
+
+- 2026-12-01 - User reports the home Google TV completed keyboard pairing on attempt three with shop build 21. From Keyboard, starting output then waited for the host and returned to method/device selection. Keyboard input on the TV remains unverified. Next: keep the bond and check the saved TV accessory status during one Keyboard reconnect.
+
+- 2026-12-01 - Published the already-installed shop build 21 to the GitHub firmware Preview channel; the public 152-byte descriptor matched the signed shop package. Next: home Google TV keyboard pairing test. An optional shop-PC rules file at build/picoos-tv-preview.rules lists exact signing, preview publishing and readback command strings for sequences 22 through 27. Use those exact PowerShell commands for authorized follow-up previews if installed by the user; check OTA recovery before each upload.
+
+- 2026-12-01 - Installed signed PicoOS build 21 on the shop Calc. Picotool verified flash and the post-restart LCD capture showed the launcher. Next: one fresh Google TV keyboard pairing attempt.
+
+- 2026-12-01 - Local signed standard build 21 separates the HID host discovery and pairing deadlines. Settings reports when the discovery window ends without a host connection. Google TV showed Pairing while the shop Calc still showed the advertising prompt on build 20. Next: install build 21 and try one fresh enrollment on the TV.
+
+- 2026-12-01 - Installed local signed build 20 on the standard shop Pico 2 W. Normal boot now centers the original cobalt/orange PicOS master artwork on black for two seconds after the initialization checks. Safe mode skips the splash and standby wake resumes directly. The host renderer matched every RGB pixel in the 320x320 reference frame. Firmware budget, OTA recovery and flash verification passed.
+
+- 2026-12-01 - Installed signed PicoOS build 19 on the standard shop Calc. Picotool verified the written flash and the post-reboot LCD capture showed the normal launcher. Next: Google TV host-side completion after number comparison and a keypress from Keyboard.
+
+- 2026-12-01 - Google TV discovered PicoOS Keyboard and compared a code, but remained on Pairing after the Calc saved the bond on build 18. The incoming BLE HID setup now closes enrollment and keeps its encrypted link available for host service discovery for up to 60 seconds. Selecting the same saved host in Keyboard can reuse the connection, recheck its security and restore subscriptions. Host tests cover report-map reading, subscription before app launch, explicit selection and input on the same link, bounded cleanup and invalid pairing. The standard Pico 2 W firmware built. Google TV pairing completion and typing await device testing.
 
 - 2026-12-01 - User accepted Keyboard 0.6.0 on the shop Calc. App Repo 0.1.1 replaces App Store under the same UUID, title and version updated in the package. The standard Pico 2 W build passed its stack budget; USB installation at /apps/app-store.capp and independent SD hash verification passed. Preview 18 is published for Settings. App updates are distributed separately. Next: Google TV discovery and W5500 service discovery when those devices are available.
 
@@ -13934,3 +13968,51 @@ Replaced the connection form with direct destination selection. Up/Down chooses 
 ### 2026-12-01 - App Repo rename and release sync
 
 Renamed the launcher entry and in-app title, refreshed publishing and handoff directions, and kept the original package identity. Verified the 346240-byte SD copy against SHA-256 7b3d250c0da5be10a759e6dcf0410c84e21ce426591324d9a95c93fca18d2883. The signed catalog includes App Repo 0.1.1, Keyboard 0.6.0 and Network Scanner 0.3.0. Preview 18 uses the existing verified firmware-only package.
+
+### 2026-12-01 - BLE host discovery after numeric comparison
+
+2026-12-01 - Google TV discovered PicoOS Keyboard and compared a code, but remained on Pairing after the Calc saved the bond on build 18. The incoming BLE HID setup now closes enrollment and keeps its encrypted link available for host service discovery for up to 60 seconds. Selecting the same saved host in Keyboard can reuse the connection, recheck its security and restore subscriptions. Host tests cover report-map reading, subscription before app launch, explicit selection and input on the same link, bounded cleanup and invalid pairing. The standard Pico 2 W firmware built. Google TV pairing completion and typing await device testing.
+
+2026-12-01 - Installed signed PicoOS build 19 on the standard shop Calc. Picotool verified the written flash and the post-reboot LCD capture showed the normal launcher. Next: Google TV host-side completion after number comparison and a keypress from Keyboard.
+
+### 2026-12-01 - Original startup wordmark
+
+2026-12-01 - Installed local signed build 20 on the standard shop Pico 2 W. Normal boot now centers the original cobalt/orange PicOS master artwork on black for two seconds after the initialization checks. Safe mode skips the splash and standby wake resumes directly. The host renderer matched every RGB pixel in the 320x320 reference frame. Firmware budget, OTA recovery and flash verification passed. The brand guide records the reproducible LCD asset conversion. Next: observe the splash on the Calc during normal startup.
+
+2026-12-01 - Reproduced the shared deadline by accepting a host 59 seconds into discovery, then polling two seconds later. The regression failed before the fix and passed afterward. The incoming connection now starts its own 60-second timer. An unanswered advertising window reports NO HOST CONNECTED BEFORE TIMEOUT; explicit cancellation and a new attempt clear that result. Bluetooth manager and GATT transport tests, standard release build, distribution verification and OTA recovery tests passed. Build 21 is local. The reason the TV showed Pairing while the Calc remained in discovery is unconfirmed.
+
+2026-12-01 - Installed signed PicoOS build 21 on the shop Calc. Picotool verified flash and the post-restart LCD capture showed the launcher. Next: one fresh Google TV keyboard pairing attempt. On the prior firmware the first attempt stayed on Pairing for a couple of minutes until the user cancelled. Later attempts behaved differently, with a brief failure observed on a subsequent attempt. Cause remains unconfirmed.
+
+2026-12-01 - Published the already-installed shop build 21 to the GitHub firmware Preview channel; the public 152-byte descriptor matched the signed shop package. Next: home Google TV keyboard pairing test. An optional shop-PC rules file at build/picoos-tv-preview.rules lists exact signing, preview publishing and readback command strings for sequences 22 through 27. Use those exact PowerShell commands for authorized follow-up previews if installed by the user; check OTA recovery before each upload.
+
+2026-12-01 - User reports the home Google TV completed keyboard pairing on attempt three with shop build 21. From Keyboard, starting output then waited for the host and returned to method/device selection. Keyboard input on the TV remains unverified. Next: keep the bond and check the saved TV accessory status during one Keyboard reconnect.
+
+2026-12-01 - Published standard firmware Preview 22 for BLE HID reconnection. Home Google TV paired on try three with build 21 and reconnected after five or six attempts. Direct host input reliability remains unverified. Next: one saved-host reconnect and an arrow key on Preview 22. F5 > Bluetooth retains the last BLE HID stage and controller disconnect reason until the next attempt or reboot. HID uses the public board address when switching from an app-defined GATT address. Discovery now advertises at 30-50 ms and bonded reconnect at 20-30 ms. Scans are open, connection requests retain the selected-device filter, and encrypted identity and subscription checks remain enforced. Manager, HID owner and transport host checks passed, as did the standard firmware build, distribution verification and OTA recovery suite. The earlier TV failures were not captured on-air.
+
+2026-12-01 - Standard Pico 2 W Preview 23 and Keyboard 0.7.0 published. The user confirmed the home Google TV connected on its first attempt with Preview 22. Media mode forwards typing and arrows, maps Esc/Home/F1-F5 to consumer controls, and restores the last mode per bonded direct Bluetooth host. USB cable and receiver sessions default to keyboard. Next: check a media key and saved mode on the TV, then install and exercise the Raytac receiver UF2 at the shop. Verified the standard firmware, OTA signature and interrupted-update recovery, app package and stack, receiver UF2 bounds, USB report callbacks, HID owner, receiver write ordering, UI key routing and per-host recall in host tests. New media actions await hardware acceptance on each route.
+
+2026-12-01 - Dedicated receiver input layouts belong to PicoOS apps. The paired receiver accepts bounded HID field descriptions over the existing BLE client ABI, rebuilds the USB report descriptor on commit, and forwards report IDs and payloads. Default keyboard, pointer and media operation uses the built-in layout. Profile changes use a USB detach/attach; a matching profile skips it. Layouts are volatile and supplied on connection. Keyboard 0.8.0 is published in App Repo (99799b3). Standard Pico 2 W package/stack checks and Raytac UF2 build/verification passed. Host tests cover a joystick descriptor and report bytes, rejection of incomplete/oversized fields, commit retry and keyboard UI. Next: install the receiver image at the shop and confirm the host enumerates the default and changed layouts. Physical acceptance pending.
+
+2026-12-01 - Published standard Pico 2 W Preview 24. Bluetooth Settings now wakes an idle radio when forgetting a saved pairing, keeps the confirmed peer selected during wake, and reports the outcome. The work peer was successfully removed on the previous firmware by reopening Settings. Host pairing and data-transport tests passed, including idle wake and preservation of a second bond. Standard firmware built at 1,406,888 bytes. Signed package verification and OTA recovery tests passed. Hardware acceptance for the fixed path awaits the next ordinary device removal.
+
+2026-12-02 - Published standard Pico 2 W firmware Preview 25 (os-25) and Keyboard 0.8.1 (App Repo ebf86b9). A selected BLE keyboard host remains eligible for filtered reconnect until cancel/exit, switches from fast to low-duty advertising after 30 seconds, and reacquires security and subscriptions after link loss. Host Suspend/Exit Suspend retains the link and neutralizes held input. Added Battery Level, PnP ID and per-bond, acknowledged Service Changed indications on the stable keyboard identity; generic unbonded app identities were already schema-specific. Focused pairing, HID owner, real ATT/HID transport and Keyboard UI host tests passed; standard build used 1,408,720 resident flash bytes. App stack, signed OTA package and interrupted-write recovery passed. Next: a saved-TV reconnect and arrow key on this candidate. Actual TV results remain pending.
+
+### 2026-12-02 - D&D Companion reference review
+
+Combined 110 spell-slot column records into 14 class tables and redirected existing bookmarks. Corrected third-level slot counts in five SRD 5.1 class progressions, mislabeled class and rules articles, fraction rendering, flattened tables, weapon properties, and the missing 2024 Greater Invisibility effect. Catalog-wide checks cover duplicate labels, numeric-only titles and fixture placeholders. The host reader decoded every page and rendered a Bard table. Standard Pico 2 W package and stack checks passed. Signed update published to App Repo at 2b6e664. Physical acceptance remains pending.
+
+### 2026-12-02 - D&D Companion edition filtering and rule corrections
+
+F1 cycles Both / 2014 / 2024 with the current title query. Corrected misleading generated creature attacks, legendary action costs, spell targets and material-consumption labels. Restored the 2014 Grappler pin rule from SRD 5.1. Host checks decoded all pages, exercised switching editions with a typed query and opening filtered bookmarks, and verified Cat, Augury and Grappler regressions. Standard Pico 2 W build and stack checks passed. Full independent editorial verification of every rule remains open.
+
+### 2026-12-02 - Monster Manual
+
+The home menu now opens a creature-only view of the existing catalog, sharing edition selection, article identities and bookmarks. Reformatted combat statistics and grouped traits and actions. Verified all 1,933 action descriptions and 858 trait descriptions against the archived fixture text. Host navigation, search, edition filtering, bookmark and page decoding checks passed. Inspected the rendered 2024 Aboleth and built the standard Pico 2 W package. Published signed app 0.5.0 to App Repo (020e71a). Physical device use pending.
+
+### 2026-12-02 - Installed updated keyboard receiver on both shop dongles
+
+Both devices reported nRF52840-MDBT50Q_RX-verD and S140 6.1.1. Saved each CURRENT.UF2 separately, then installed the 262144-byte application image (SHA-256 2776ea831f2ce56c84b8ba12952d3355527906dce4a6d4409fc2829b57f9c553). Confirmed distinct USB serials and all three HID functions started on each. Live BLE input and custom layout switching remain unverified for this build.
+
+2026-12-02 - User confirmed end-to-end Play/Pause from the Calc through a flashed USB receiver to the PC. This passes the receiver media-key check.
+
+2026-12-02 - User confirmed the future joystick is a mouse input. Its eventual hardware check covers the accessory and pointer mapping. Receiver mouse delivery is already accepted.

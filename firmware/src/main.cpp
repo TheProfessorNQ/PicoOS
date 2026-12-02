@@ -8,6 +8,7 @@
 #include "app/foreground_suspend.hpp"
 #include "app/launcher_shutdown.hpp"
 #include "app/catalog.hpp"
+#include "app/startup_logo.hpp"
 #if defined(PICOOS_SCREEN_CAPTURE)
 #include "app/remote_ui.hpp"
 #endif
@@ -858,7 +859,12 @@ int picoos_shell_main() {
     application_services.set_datagram_provider(wired_active || (wireless_ready && !wired_only_test) ? &local_datagrams : nullptr);
 #if defined(PICOOS_BLUETOOTH_DATA_VALIDATION)
     static calc::app::bluetooth::DataTransport bluetooth_data(bluetooth_manager);
-    static calc::app::bluetooth::HidTransport bluetooth_hid(bluetooth_manager);
+    static calc::app::bluetooth::HidTransport bluetooth_hid(bluetooth_manager,[]()->std::uint8_t{
+        calc::hal::BatteryState value{};
+        if(!keyboard.read_battery(value))return 255;
+        if(value.status==calc::hal::BatteryState::Status::absent)return 0;
+        return value.status==calc::hal::BatteryState::Status::valid?value.percent:255;
+    });
     static calc::app::bluetooth::ClientTransport bluetooth_client(bluetooth_manager);
     static calc::app::bluetooth::SerialTransport bluetooth_serial(bluetooth_manager);
     static calc::app::bluetooth::InputTransport bluetooth_input(bluetooth_manager);
@@ -919,6 +925,10 @@ int picoos_shell_main() {
     if(everyday_firmware)launcher.set_ethernet_settings(ethernet_settings.interface());
     bool catalog_startup_ready = launcher.open_root();
     sleep_ms(800);
+    if (display_ready && !safe_mode) {
+        calc::app::draw_startup_logo(display);
+        sleep_ms(2'000);
+    }
 #if defined(PICOOS_STAGE2_VALIDATION)
     launcher.draw(safe_mode ? "SAFE MODE" : everyday_firmware ? nullptr : "VALIDATION TEST FIRMWARE");
 #else

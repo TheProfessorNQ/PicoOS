@@ -33,7 +33,7 @@ struct Gamepad final {
 enum class Consumer : std::uint16_t {
     released = 0U, play = 0xb0U, pause = 0xb1U, next = 0xb5U,
     previous = 0xb6U, stop = 0xb7U, play_pause = 0xcdU,
-    mute = 0xe2U, volume_up = 0xe9U, volume_down = 0xeaU,
+    mute = 0xe2U, volume_up = 0xe9U, volume_down = 0xeaU, home = 0x223U, back = 0x224U,
 };
 struct Report final {
     std::array<std::uint8_t, 8U> bytes{};

@@ -1,5 +1,6 @@
 #include "app/bluetooth_client.hpp"
-#include "../../apps/usb-keyboard/src/receiver.hpp"
+#include <calc/keyboard_receiver.hpp>
+#include "../../accessories/keyboard-receiver/receiver/input_profile.h"
 #include "../../apps/usb-keyboard/src/mouse_mode.hpp"
 #include "bluetooth_stubs/radio_fixture.hpp"
 #include <ble/core.h>
@@ -128,7 +129,7 @@ int main(){
     valid_security=false;
     require(api->request(ctx,session,&r)==CALC_ERROR_PERMISSION_DENIED,"reject lost encryption");
     client.app_exit();drop();valid_security=true;
-    keyboard_app::Receiver receiver(&root);
+    calc::receiver::Receiver receiver(&root);
     require(receiver.open(target.token,&session)==CALC_OK,"receiver opens saved link");
     connected_client();event(encrypted,true);
     require(receiver.poll(1)==CALC_OK && !receiver.ready(),"start receiver service lookup");
@@ -136,7 +137,7 @@ int main(){
     std::copy(uuid.begin(),uuid.end(),service.begin()+12);service[10]=20;response(service);complete();
     require(receiver.poll(2)==CALC_OK && !receiver.ready(),"receiver requests characteristic");
     std::copy(uuid.begin(),uuid.end(),characteristic.begin()+16);characteristic[28]=2;
-    response(characteristic);complete();require(receiver.poll(3)==CALC_OK && receiver.ready(),"receiver protocol matched");
+    response(characteristic);characteristic[28]=3;characteristic[10]=16;response(characteristic);complete();require(receiver.poll(3)==CALC_OK && receiver.ready(),"receiver protocol matched");
     CalcKeyboardReport key{};key.modifiers=2;key.keys[0]=23; // Shift+T
     require(receiver.keyboard(key)==CALC_OK && receiver.keyboard({})==CALC_OK && receiver.mouse(1,-3,5)==CALC_OK,"queue press, release, mouse");
     require(receiver.poll(4)==CALC_OK && retained_size==9 && retained[0]==1 && retained[1]==2 && retained[3]==23,"first report is Shift+T");
@@ -144,6 +145,10 @@ int main(){
     receiver_reply();require(receiver.poll(6)==CALC_OK && retained_size==9 && std::all_of(retained+1,retained+9,[](auto byte){return byte==0;}),"then release Shift and all keys");
     receiver_reply();require(receiver.poll(7)==CALC_OK && retained_size==5 && retained[0]==2 && retained[1]==1 && retained[2]==253 && retained[3]==5,"relative USB mouse report");
     receiver_reply();require(receiver.poll(8)==CALC_OK,"mouse acknowledged");
+    require(receiver.supports_media() && receiver.consumer(0x224)==CALC_OK && receiver.consumer(0)==CALC_OK,"queue receiver Back and release");
+    require(retained_size==3 && retained[0]==3 && retained[1]==0x24 && retained[2]==2,"receiver forwards 16-bit usage");
+    receiver_reply();require(receiver.poll(9)==CALC_OK && retained_size==3 && retained[1]==0 && retained[2]==0,"receiver media release follows press");
+    receiver_reply();require(receiver.poll(10)==CALC_OK,"receiver media acknowledged");
     keyboard_app::MouseMode mode;
     CalcInputEvent toggle{sizeof(toggle),CALC_INPUT_EVENT_KEY_DOWN,CALC_KEY_NONE,CALC_INPUT_MODIFIER_CONTROL,']',0};
     require(mode.toggle(toggle),"enter receiver mouse mode");
@@ -169,6 +174,51 @@ int main(){
         !mode.poll(1000600,motion,true),"no stored movement after release");
     require(receiver.keyboard(key)==CALC_OK && retained_size==9,"new press immediately submitted after mouse");
     receiver_reply(0,true);receiver.close();drop();
+    // A future app describes two signed joystick axes and eight buttons.
+    // Drive its SDK handshake through the real GATT client and receiver encoder.
+    constexpr calc::receiver::InputField fields[]{
+        {3,1,4,1,0x30,0x31,8,2,-127,127,2},
+        {3,1,4,9,1,8,1,8,0,1,2}
+    };
+    calc::receiver::Receiver joystick(&root,fields);
+    require(joystick.open(target.token,&session)==CALC_OK,"open profile session");
+    connected_client();event(encrypted,true);require(joystick.poll(1)==CALC_OK,"profile link");
+    response(service);complete();require(joystick.poll(2)==CALC_OK,"discover profile endpoints");
+    characteristic[28]=4;characteristic[10]=15;response(characteristic);
+    characteristic[28]=5;characteristic[10]=18;response(characteristic);complete();
+    require(joystick.poll(3)==CALC_OK && !joystick.ready() && retained_size==3 && retained[0]==1 && retained[1]==1 && retained[2]==2,"profile version and field count handshake");
+    ReceiverInputProfile pending{};
+    for(unsigned i=0;i<2;i++){
+        receiver_reply();
+        require(joystick.poll(4+i)==CALC_OK && pending.append(retained,retained_size),"receiver accepts declared field");
+    }
+    require(pending.complete() && pending.reportBytes(3)==3,"two axes and eight buttons");
+    uint8_t descriptor[ReceiverInputProfile::maxDescriptor]{};
+    const auto length=pending.encode(descriptor,sizeof descriptor);
+    const uint8_t expected[]{
+        6,1,0,9,4,0xa1,1,0x85,3,
+        6,1,0,0x1a,0x30,0,0x2a,0x31,0,0x16,0x81,0xff,0x26,127,0,0x75,8,0x95,2,0x81,2,
+        6,9,0,0x1a,1,0,0x2a,8,0,0x16,0,0,0x26,1,0,0x75,1,0x95,8,0x81,2,0xc0};
+    require(length==sizeof expected && !memcmp(descriptor,expected,length),"host receives the declared HID layout");
+    auto saved=pending;
+    uint8_t invalid[19];memcpy(invalid,pending.fields[1],19);invalid[11]=17;
+    require(!pending.append(invalid,19) && pending.same(saved),"invalid field leaves staged profile intact");
+    ReceiverInputProfile repeated{};
+    for(unsigned i=0;i<pending.count;i++)require(repeated.append(pending.fields[i],19),"repeat layout");
+    require(repeated.same(saved),"identical reconnect layout can skip USB detach");
+    memcpy(invalid,pending.fields[1],19);invalid[1]=4;invalid[9]=1;invalid[12]=1;
+    require(repeated.append(invalid,19) && !repeated.complete(),"reject unaligned final report at commit");
+    require(repeated.encode(descriptor,sizeof descriptor)==0,"partial layout cannot produce a USB descriptor");
+    require(saved.encode(descriptor,sizeof descriptor)==length,"previous complete layout remains available");
+    memcpy(invalid,pending.fields[0],19);invalid[12]=20;invalid[9]=0x43;
+    require(!saved.append(invalid,19),"reject oversized extension report");
+    receiver_reply();require(joystick.poll(7)==CALC_OK && retained_size==1 && retained[0]==3,"commit after all fields");
+    receiver_reply(0x11);require(joystick.poll(8)==CALC_OK && !joystick.ready() && retained[0]==3,"wait for USB re-enumeration");
+    receiver_reply();require(joystick.poll(9)==CALC_OK && joystick.ready(),"ready after receiver confirms layout");
+    const uint8_t axes[]{42,192,5};
+    require(joystick.send_report(3,{axes,2})==CALC_ERROR_INVALID_ARGUMENT,"reject incorrect report length");
+    require(joystick.send_report(3,axes)==CALC_OK && retained_size==4 && retained[0]==3 && !memcmp(retained+1,axes,3),"input payload passes through unchanged");
+    receiver_reply();joystick.close();drop();
     require(api->peer(ctx,1,0,&target)==CALC_OK,"restore regular saved target");
     require(api->open(ctx,1,target.token,&session)==CALC_OK,"cancel watchdog setup");client.app_exit();
     auto* cleanup_timer=timer;timer=nullptr;cleanup_timer->process(cleanup_timer);

@@ -56,26 +56,26 @@ bool Owner::subscribe(std::uint16_t connection,std::uint8_t id,bool enabled) {
 }
 Result Owner::keyboard(SessionHandle h,const Keyboard& value) {
     if(h!=session_.handle || !live())return Result::invalid_handle;
-    if(closing_ || !secured_)return Result::not_ready;
+    if(closing_ || !secured_ || host_suspended_)return Result::not_ready;
     return device_.keyboard(h,value);
 }
 Result Owner::pointer(SessionHandle h,const Pointer& value) {
     if(h!=session_.handle || !live())return Result::invalid_handle;
-    if(closing_ || !secured_)return Result::not_ready;
+    if(closing_ || !secured_ || host_suspended_)return Result::not_ready;
     return device_.pointer(h,value);
 }
 Result Owner::consumer(SessionHandle h,Consumer value) {
     if(h!=session_.handle || !live())return Result::invalid_handle;
-    if(closing_ || !secured_)return Result::not_ready;
+    if(closing_ || !secured_ || host_suspended_)return Result::not_ready;
     return device_.consumer(h,value);
 }
 Result Owner::gamepad(SessionHandle h,const Gamepad& value) {
     if(h!=session_.handle || !live())return Result::invalid_handle;
-    if(closing_ || !secured_)return Result::not_ready;
+    if(closing_ || !secured_ || host_suspended_)return Result::not_ready;
     return device_.gamepad(h,value);
 }
 bool Owner::front(std::uint16_t connection,Report& report) const {
-    return connection!=no_connection && connection==connection_ && secured_ &&
+    return !host_suspended_ && connection!=no_connection && connection==connection_ && secured_ &&
         (live() || closing_) && device_.front(session_.handle,report);
 }
 bool Owner::current(std::uint16_t connection,std::uint8_t id,Report& report) const {
@@ -102,12 +102,27 @@ void Owner::poll(std::uint32_t now) {
     if(!session_.handle)return;
     if(!live())close(session_.handle,now);
     if(!closing_ && !secured_ && now-started_>=connection_timeout_ms) {
-        if(connection_==no_connection)retire();
-        else security_lost(connection_);
+        if(connection_!=no_connection)security_lost(connection_);
+        else if(target_.kind==AddressKind::classic)retire();
     }
 }
 bool Owner::disconnect_required(std::uint32_t now) const {
     return connection_!=no_connection && device_.disconnect_required(now);
+}
+void Owner::host_suspend(bool suspended) {
+    if(closing_ || !live() || host_suspended_==suspended)return;
+    if(suspended)device_.suspend(session_.handle); // Drop pending input; send neutral state on resume.
+    host_suspended_=suspended;
+}
+bool Owner::reconnect(std::uint16_t connection,std::uint32_t now) {
+    if(connection!=connection_ || connection==no_connection || closing_ || !live())return false;
+    device_.link_lost();
+    if(device_.start(session_)!=Result::ok){retire();return false;}
+    connection_=no_connection;
+    host_suspended_=secured_=false;
+    subscriptions_=0;
+    started_=now;
+    return true;
 }
 void Owner::disconnected(std::uint16_t connection) {
     if(connection!=no_connection && connection==connection_)retire();
@@ -115,7 +130,7 @@ void Owner::disconnected(std::uint16_t connection) {
 void Owner::retire() {
     if(model_.session(session_.handle))static_cast<void>(model_.close_session(session_.handle));
     device_.link_lost();session_={};target_={};connection_=no_connection;
-    subscriptions_=0;secured_=closing_=false;
+    subscriptions_=0;secured_=closing_=host_suspended_=false;
 }
 static_assert(sizeof(Owner)<=640,"bounded selected-host ownership, allocate only while used");
 }

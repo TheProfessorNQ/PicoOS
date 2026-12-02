@@ -42,6 +42,7 @@ bool valid_consumer(const Consumer key) {
         case Consumer::released: case Consumer::play: case Consumer::pause:
         case Consumer::next: case Consumer::previous: case Consumer::stop:
         case Consumer::play_pause: case Consumer::mute:
+        case Consumer::home: case Consumer::back:
         case Consumer::volume_up: case Consumer::volume_down: return true;
     }
     return false;

@@ -3,4 +3,5 @@
 *.capp binary
 *.uf2 binary
 *.picon binary
+*.pal8 binary
 outputs/5e-reference-sources/** -text

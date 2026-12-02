@@ -127,6 +127,10 @@ Launcher::Launcher(hal::Display& display, const Catalog& catalog,
 bool Launcher::sync_system_prompt() {
     if (network_job_ != NetworkJob::none) return false;
     const bluetooth::Manager::Lock lock(bluetooth_manager_);
+    if(showing_bluetooth_ && bluetooth_forget_deadline_){
+        finish_bluetooth_forget();
+        if(!bluetooth_forget_deadline_)return true;
+    }
     const auto revision = bluetooth_manager_.revision();
     const bool changed = revision != bluetooth_revision_;
     bluetooth_revision_ = revision;
@@ -1275,7 +1279,8 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
         showing_bluetooth_ = true;
         if(bluetooth_view_)bluetooth_view_->invalidate();
         showing_bluetooth_scan_ = false;
-        bluetooth_forget_confirmation_ = false;
+        bluetooth_forget_target_={};
+        bluetooth_forget_deadline_=0;
         bluetooth_controller_.begin(calc::bluetooth::Profile::none);
         bluetooth_status_ = {};
         return LauncherAction::redraw;
@@ -1315,6 +1320,27 @@ LauncherAction Launcher::handle_settings(const hal::KeyEvent& event) {
     return LauncherAction::none;
 }
 
+void Launcher::finish_bluetooth_forget() {
+    using Result=bluetooth::Manager::ForgetResult;
+    const char* message="BLUETOOTH WAKE TIMED OUT";
+    if(time_us_64()<bluetooth_forget_deadline_){
+        switch(bluetooth_manager_.forget(bluetooth_forget_target_)){
+        case Result::waking:
+            std::snprintf(bluetooth_status_.data(),bluetooth_status_.size(),"WAKING BLUETOOTH - ESC TO CANCEL");
+            return;
+        case Result::removed: message="DEVICE FORGOTTEN";break;
+        case Result::busy: message="BLUETOOTH BUSY - CLOSE CONNECTION";break;
+        case Result::unavailable: message="BLUETOOTH UNAVAILABLE";break;
+        case Result::stale: message="DEVICE NO LONGER LISTED";break;
+        case Result::storage_error: message="COULD NOT CLEAR SAVED BOND";break;
+        }
+    }
+    bluetooth_forget_deadline_=0;
+    bluetooth_forget_target_={};
+    bluetooth_controller_.refresh_saved();
+    std::snprintf(bluetooth_status_.data(),bluetooth_status_.size(),"%s",message);
+}
+
 LauncherAction Launcher::handle_bluetooth_settings(const hal::KeyEvent& event) {
     using Activity = bluetooth::Manager::Activity;
     const bluetooth::Manager::Lock lock(bluetooth_manager_);
@@ -1323,6 +1349,17 @@ LauncherAction Launcher::handle_bluetooth_settings(const hal::KeyEvent& event) {
     auto& model = bluetooth_manager_.model();
     const auto key = event.code == raw_f5 ? static_cast<std::uint32_t>(CALC_KEY_BACK)
                                           : settings_key(event.code);
+    if(bluetooth_forget_target_){
+        if(key==CALC_KEY_BACK){
+            bluetooth_forget_target_={};
+            bluetooth_forget_deadline_=0;
+            bluetooth_status_={};
+        }else if(key==CALC_KEY_CONFIRM && !bluetooth_forget_deadline_){
+            bluetooth_forget_deadline_=time_us_64()+5'000'000U;
+            finish_bluetooth_forget();
+        }else return LauncherAction::none;
+        return LauncherAction::redraw;
+    }
     if(!showing_bluetooth_scan_ && page==calc::bluetooth::ui::Page::targets && event.code==raw_f6){
         if(bluetooth_manager_.set_enabled(!settings_.bluetooth_enabled)){
             settings_.bluetooth_enabled=bluetooth_manager_.enabled();settings_save_.changed();
@@ -1378,8 +1415,7 @@ LauncherAction Launcher::handle_bluetooth_settings(const hal::KeyEvent& event) {
         }
         if (event.code != raw_f2) return LauncherAction::none;
     }
-    if (!bluetooth_forget_confirmation_ &&
-        page == calc::bluetooth::ui::Page::targets && event.code == raw_f2 &&
+    if (page == calc::bluetooth::ui::Page::targets && event.code == raw_f2 &&
         bluetooth_manager_.enabled()) {
         if (bluetooth_manager_.start_scan()) {
             showing_bluetooth_scan_ = true;
@@ -1391,27 +1427,15 @@ LauncherAction Launcher::handle_bluetooth_settings(const hal::KeyEvent& event) {
         return LauncherAction::redraw;
     }
     if (page == calc::bluetooth::ui::Page::targets && bluetooth_manager_.enabled()) {
-        if (bluetooth_forget_confirmation_) {
-            if (key != CALC_KEY_BACK && key != CALC_KEY_CONFIRM) return LauncherAction::none;
-            bluetooth_forget_confirmation_ = false;
-            bluetooth_status_ = {};
-            if (key == CALC_KEY_CONFIRM) {
-                const auto* peer = bluetooth_controller_.selected_target();
-                const bool forgotten = peer != nullptr && bluetooth_manager_.forget(peer->handle);
-                bluetooth_controller_.refresh_saved();
-                std::snprintf(bluetooth_status_.data(), bluetooth_status_.size(), "%s",
-                              forgotten ? "DEVICE FORGOTTEN" : "COULD NOT FORGET DEVICE");
-            }
-            return LauncherAction::redraw;
-        }
         if (event.code == raw_f3 && bluetooth_controller_.begin_rename()) {
             bluetooth_status_ = {};
             return LauncherAction::redraw;
         }
         if (event.code == raw_f4 && bluetooth_controller_.selected_target() != nullptr) {
-            bluetooth_forget_confirmation_ = true;
+            const auto* peer=bluetooth_controller_.selected_target();
+            bluetooth_forget_target_=peer->handle;
             std::snprintf(bluetooth_status_.data(), bluetooth_status_.size(),
-                          "FORGET DEVICE?  ENTER: YES  ESC: CANCEL");
+                          "FORGET %.26s?  ENTER: YES  ESC: CANCEL",peer->display_name().data());
             return LauncherAction::redraw;
         }
     }
@@ -1739,9 +1763,11 @@ void Launcher::draw_bluetooth_settings() {
     if(!bluetooth_view_){display_.draw_text(12,40,"NOT ENOUGH MEMORY",hal::colors::red,hal::colors::black,1);return;}
     auto& view=*bluetooth_view_;
     const auto page=bluetooth_controller_.page();
-    bluetooth::Manager::Activity activity;bluetooth::Status radio_status;std::uint32_t passkey;bool enabled,enter_on_peer;
+    bluetooth::Manager::Activity activity;bluetooth::Status radio_status;std::uint32_t passkey;bool enabled,enter_on_peer,host_window_expired;
+    bluetooth::Manager::KeyboardLinkStatus last_link{};
     {const bluetooth::Manager::Lock lock(bluetooth_manager_);activity=bluetooth_manager_.activity();
-     radio_status=bluetooth_manager_.status();passkey=bluetooth_manager_.passkey();enabled=bluetooth_manager_.enabled();enter_on_peer=bluetooth_manager_.enter_passkey_on_peer();}
+     last_link=bluetooth_manager_.keyboard_link_status();
+     radio_status=bluetooth_manager_.status();passkey=bluetooth_manager_.passkey();enabled=bluetooth_manager_.enabled();enter_on_peer=bluetooth_manager_.enter_passkey_on_peer();host_window_expired=bluetooth_manager_.host_window_expired();}
     using Activity=bluetooth::Manager::Activity;
     const int scene=showing_bluetooth_scan_ ? (activity==Activity::confirm_code?4:3) : static_cast<int>(page);
     view.begin(display_,scene);
@@ -1758,6 +1784,7 @@ void Launcher::draw_bluetooth_settings() {
             line(3,275,enter_on_peer?"THEN ENTER ON THAT KEYBOARD; ESC CANCELS":"ENTER: CONFIRM   ESC: REJECT");return;
         }
         const char* status=bluetooth_status_.data();
+        if(host_window_expired)status="NO HOST CONNECTED BEFORE TIMEOUT";
         if(radio_status==bluetooth::Status::initializing)status="WAKING RADIO...";
         if(activity==Activity::advertising)status="PAIR WITH PicoOS KEYBOARD ON YOUR HOST";
         if(activity==Activity::scanning)status="SCANNING...";
@@ -1774,7 +1801,9 @@ void Launcher::draw_bluetooth_settings() {
              if(const auto* row=model.scan_row_at(i)){name=row->name;selected=row->handle==bluetooth_scan_selection_;}}
             line(2+i,68+static_cast<int>(i)*24,name.data(),hal::colors::white,selected?hal::colors::slate:hal::colors::black);
         }
-        line(10,284,activity==Activity::scanning?"ENTER: PAIR DEVICE":"WAIT FOR HOST / CONFIRM MATCHING CODE",hal::colors::muted);
+        const char* hint=host_window_expired?"ESC: RETURN, THEN F1 TO TRY AGAIN":
+            activity==Activity::scanning?"ENTER: PAIR DEVICE":"WAIT FOR HOST / CONFIRM MATCHING CODE";
+        line(10,284,hint,hal::colors::muted);
         line(11,303,"ESC: CANCEL",hal::colors::muted);return;
     }
     if(page==calc::bluetooth::ui::Page::alias_question){
@@ -1805,7 +1834,13 @@ void Launcher::draw_bluetooth_settings() {
             present && i==bluetooth_controller_.selected_row()?hal::colors::slate:hal::colors::black);
     }
 
-    line(10,253,bluetooth_status_.data(),hal::colors::amber);
+    char last_link_text[49]{};
+    if(last_link.stage){
+        if(last_link.disconnect_reason)
+            std::snprintf(last_link_text,sizeof(last_link_text),"HID: %s / DROP %02X",last_link.stage,static_cast<unsigned>(last_link.disconnect_reason));
+        else std::snprintf(last_link_text,sizeof(last_link_text),"HID: %s",last_link.stage);
+    }
+    line(10,253,bluetooth_status_[0]?bluetooth_status_.data():last_link_text,hal::colors::amber);
     line(11,276,"F1 PAIR HOST  F2 SCAN  F3 RENAME",hal::colors::muted);
     line(12,300,"F4 FORGET  F6 ON/OFF  ESC BACK",hal::colors::muted);
 }

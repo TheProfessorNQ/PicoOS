@@ -470,8 +470,15 @@ set(PICOOS_FIRMWARE_SOURCES
     src/hal/storage.cpp
 )
 list(APPEND PICOOS_FIRMWARE_SOURCES src/app/smb_transport_probe.cpp)
+list(APPEND PICOOS_FIRMWARE_SOURCES src/app/startup_logo.cpp)
 
 add_executable(picoos ${PICOOS_FIRMWARE_SOURCES})
+set(startup_logo "${CMAKE_CURRENT_SOURCE_DIR}/../assets/branding/picos-startup.pal8")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${startup_logo}")
+file(READ "${startup_logo}" logo_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," logo_bytes "${logo_hex}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/branding/startup_pixels.inc" CONTENT "@logo_bytes@\n" @ONLY)
+set_property(SOURCE src/app/startup_logo.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/branding")
 if(PICOOS_BLUETOOTH_DATA_VALIDATION)
     target_sources(picoos PRIVATE src/app/bluetooth_data_transport.cpp
         src/app/bluetooth_attributes.cpp ../sdk/src/ble_data_server.cpp ../sdk/src/bluetooth_hid.cpp

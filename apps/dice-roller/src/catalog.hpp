@@ -18,6 +18,15 @@ inline bool title_matches(std::string_view title, std::string_view query) {
         [](char a, char b) { return dice::upper(a) == dice::upper(b); }) != title.end() || query.empty();
 }
 
+inline std::uint32_t current_article_id(std::uint32_t id) {
+    static constexpr struct { std::uint32_t column, table; } redirects[] = {
+#include "slot_bookmarks.inc"
+    };
+    for (const auto& entry : redirects)
+        if (entry.column == id) return entry.table;
+    return id;
+}
+
 class Bookmarks {
     static constexpr unsigned capacity = 256;
     calc::sdk::VersionedSettings<capacity * 4> store_;
@@ -31,8 +40,11 @@ public:
         writable_ = result.state == calc::sdk::SettingsLoadState::loaded &&
                     result.schema == 1 && result.payload.size() % 4 == 0;
         if (writable_) {
-            used_ = static_cast<unsigned>(result.payload.size());
-            std::copy(result.payload.begin(), result.payload.end(), ids_.begin());
+            for (unsigned pos = 0; pos < result.payload.size(); pos += 4) {
+                const auto id = current_article_id(le32(result.payload.data() + pos));
+                if (!contains(id))
+                    for (unsigned i = 0; i < 4; ++i) ids_[used_++] = static_cast<Byte>(id >> (8*i));
+            }
         }
     }
     bool available() const { return writable_; }
@@ -94,9 +106,9 @@ public:
         return true;
     }
     bool search(std::string_view query, const Bookmarks* bookmarks, std::span<std::uint16_t, maximum> matches,
-                unsigned& found) const {
+                unsigned& found, unsigned edition = 0, std::string_view category = {}) const {
         found = 0;
-        if (query.empty() && !bookmarks) {
+        if (query.empty() && !bookmarks && !edition && category.empty()) {
             for (unsigned i = 0; i < count_; ++i) matches[found++] = static_cast<std::uint16_t>(i);
             return true;
         }
@@ -106,7 +118,10 @@ public:
             if (!read(titles_, i*record, {batch.data(), n*record})) return false;
             for (unsigned j = 0; j < n; ++j) {
                 const auto* p = batch.data() + j*record;
-                if ((!bookmarks || bookmarks->contains(le32(p))) && title_matches(field(p+16,96), query))
+                const unsigned year = p[14] | (p[15]<<8);
+                if ((!edition || year == edition) && (category.empty() || category == field(p+112,16)) &&
+                    (!bookmarks || bookmarks->contains(le32(p))) &&
+                    title_matches(field(p+16,96), query))
                     matches[found++] = static_cast<std::uint16_t>(i+j);
             }
             i += n;

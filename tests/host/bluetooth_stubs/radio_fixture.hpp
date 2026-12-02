@@ -21,6 +21,7 @@ std::vector<std::uint8_t> adv;
 bool stored_bond{},valid_security=true,mitm=true;
 std::vector<std::uint8_t> metadata;
 std::map<std::uint32_t,std::vector<std::uint8_t>> classic_metadata;
+std::map<std::uint32_t,std::vector<std::uint8_t>> schema_stamps;
 bool classic_key{};
 link_key_type_t classic_key_type=AUTHENTICATED_COMBINATION_KEY_GENERATED_FROM_P256;
 unsigned classic_confirmation{},classic_rejection{},classic_pair_attempts{};
@@ -32,9 +33,9 @@ void drop(){event({HCI_EVENT_DISCONNECTION_COMPLETE,0,0,42,0,0});}
 void compare(){std::vector<std::uint8_t> p(16);p[0]=SM_EVENT_NUMERIC_COMPARISON_REQUEST;p[2]=42;p[11]=1;little_endian_store_32(p.data(),12,123456);event(p,true);}
 void paired(){stored_bond=true;std::vector<std::uint8_t> p(14);p[0]=SM_EVENT_PAIRING_COMPLETE;p[2]=42;event(p,true);}
 const btstack_tlv_t tlv{
-    [](void*,std::uint32_t tag,std::uint8_t* out,std::uint32_t size)->int{const auto& value=(tag&0xffffff00U)==0x50424300U?classic_metadata[tag]:metadata;if(out && size>=value.size())std::copy(value.begin(),value.end(),out);return static_cast<int>(value.size());},
-    [](void*,std::uint32_t tag,const std::uint8_t* bytes,std::uint32_t size)->int{auto& value=(tag&0xffffff00U)==0x50424300U?classic_metadata[tag]:metadata;value.assign(bytes,bytes+size);return 0;},
-    [](void*,std::uint32_t tag){if((tag&0xffffff00U)==0x50424300U)classic_metadata.erase(tag);else metadata.clear();}};
+    [](void*,std::uint32_t tag,std::uint8_t* out,std::uint32_t size)->int{const auto& value=(tag&0xffffff00U)==0x50424300U?classic_metadata[tag]:(tag&0xffffff00U)==0x50485300U?schema_stamps[tag]:metadata;if(out && size>=value.size())std::copy(value.begin(),value.end(),out);return static_cast<int>(value.size());},
+    [](void*,std::uint32_t tag,const std::uint8_t* bytes,std::uint32_t size)->int{auto& value=(tag&0xffffff00U)==0x50424300U?classic_metadata[tag]:(tag&0xffffff00U)==0x50485300U?schema_stamps[tag]:metadata;value.assign(bytes,bytes+size);return 0;},
+    [](void*,std::uint32_t tag){if((tag&0xffffff00U)==0x50424300U)classic_metadata.erase(tag);else if((tag&0xffffff00U)==0x50485300U)schema_stamps.erase(tag);else metadata.clear();}};
 }
 std::uint64_t get_absolute_time(){return clock_ms;}
 void cyw43_arch_lwip_begin(){} void cyw43_arch_lwip_end(){}
@@ -64,8 +65,10 @@ int power_on{},power_off{};
 int hci_power_control(HCI_POWER_MODE mode){if(mode==HCI_POWER_ON)++power_on;else ++power_off;return 0;}
 bd_addr_t physical_address{0x02,1,2,3,4,5};
 bd_addr_t random_address{};
+gap_random_address_type_t address_mode=GAP_RANDOM_ADDRESS_TYPE_OFF;
+void gap_random_address_set_mode(gap_random_address_type_t mode){address_mode=mode;}
 void gap_local_bd_addr(bd_addr_t out){std::copy_n(physical_address,6,out);}
-void gap_random_address_set(const bd_addr_t address){std::copy_n(address,6,random_address);}
+void gap_random_address_set(const bd_addr_t address){address_mode=GAP_RANDOM_ADDRESS_TYPE_STATIC;std::copy_n(address,6,random_address);}
 void gap_set_scan_parameters(std::uint8_t,std::uint16_t,std::uint16_t){} void gap_start_scan(){} void gap_stop_scan(){}
 int gap_inquiry_start(std::uint8_t){return 1;} int gap_inquiry_stop(){return 0;}
 std::uint8_t gap_connect(const bd_addr_t,bd_addr_type_t){return 0;} std::uint8_t gap_connect_cancel(){return 1;}
@@ -81,5 +84,9 @@ int le_device_db_max_count(){return 1;}
 void le_device_db_info(int,int* type,bd_addr_t address,sm_key_t){*type=stored_bond?BD_ADDR_TYPE_LE_PUBLIC:BD_ADDR_TYPE_UNKNOWN;std::memset(address,0,6);address[5]=1;}
 void le_device_db_encryption_get(int,std::uint16_t*,std::uint8_t*,sm_key_t,int* size,int* auth,int*,int* secure){*size=16;*auth=valid_security && mitm;*secure=valid_security;}
 void le_device_db_remove(int){stored_bond=false;}
+void gap_delete_bonding(bd_addr_type_t type,bd_addr_t address){
+    bd_addr_t expected{};expected[5]=1;
+    if(type==BD_ADDR_TYPE_LE_PUBLIC && !std::memcmp(expected,address,6))stored_bond=false;
+}
 void btstack_tlv_get_instance(const btstack_tlv_t** out,void** context){*out=&tlv;*context=nullptr;}
 }

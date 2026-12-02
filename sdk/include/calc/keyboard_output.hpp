@@ -8,8 +8,8 @@ namespace calc::hid {
 struct PointerReport { std::uint8_t buttons{};std::int8_t x{},y{},wheel{},pan{}; };
 static_assert(sizeof(PointerReport)==5);
 struct OutputReport {
-    union { CalcKeyboardReport keyboard{};PointerReport pointer; };
-    std::uint8_t interface{};
+    union { CalcKeyboardReport keyboard{};PointerReport pointer;std::uint16_t consumer; };
+    std::uint8_t interface{},report_id{};
 };
 // One owner and one ordered queue across both HID interfaces. Caller serializes.
 class KeyboardOutput final {
@@ -19,6 +19,7 @@ public:
         if(connected_==connected)return;
         connected_=connected;handle_=0;head_=count_=0;inflight_=false;
         release_=3;leds_=0;current_={};buttons_=0;
+        if(consumer_)release_|=4;
     }
     void leds(std::uint8_t value){leds_=value&31u;}
     CalcKeyboardReport current()const{return current_;}
@@ -44,8 +45,16 @@ public:
         if(!valid(handle))return CALC_ERROR_INVALID_STATE;
         if((buttons&~31u) || x < -127 || x>127 || y < -127 || y>127 || wheel < -127 || wheel>127)
             return CALC_ERROR_INVALID_ARGUMENT;
-        OutputReport item{};item.interface=1;
+        OutputReport item{};item.interface=1;item.report_id=1;
         item.pointer={static_cast<std::uint8_t>(buttons),static_cast<std::int8_t>(x),static_cast<std::int8_t>(y),static_cast<std::int8_t>(wheel),0};
+        return enqueue(item);
+    }
+    std::uint16_t current_consumer()const{return consumer_;}
+    CalcResult consumer(CalcKeyboardOutputHandle handle,std::uint32_t usage){
+        if(!valid(handle))return CALC_ERROR_INVALID_STATE;
+        if(usage>0x3ff)return CALC_ERROR_INVALID_ARGUMENT;
+        OutputReport item{};item.interface=1;item.report_id=2;
+        item.consumer=static_cast<std::uint16_t>(usage);
         return enqueue(item);
     }
     CalcResult close(CalcKeyboardOutputHandle handle){
@@ -54,18 +63,19 @@ public:
     }
     void reclaim(){handle_=0;suspend();}
     // OS sleep releases both interfaces and discards pending input, keeping owner.
-    void suspend(){head_=count_=0;release_=3;}
+    void suspend(){head_=count_=0;release_=consumer_?7:3;}
     bool front(OutputReport& report)const{
         if(!connected_ || inflight_)return false;
-        if(release_){report={};if(!(release_&1)){report.interface=1;report.pointer={};}return true;}
+        if(release_){report={};if(!(release_&1)){report.interface=1;if(release_&2){report.report_id=1;report.pointer={};}else{report.report_id=2;report.consumer=0;}}return true;}
         if(!count_)return false;
         report=queue_[head_];return true;
     }
     void submitted(){
         OutputReport report{};if(!front(report))return;
         inflight_=true;inflight_interface_=report.interface;
-        inflight_release_=release_?static_cast<std::uint8_t>(1u<<report.interface):0;
-        if(report.interface)buttons_=report.pointer.buttons;else current_=report.keyboard;
+        inflight_release_=release_?static_cast<std::uint8_t>(1u<<report.report_id):0;
+        if(report.report_id==2)consumer_=report.consumer;
+        else if(report.interface)buttons_=report.pointer.buttons;else current_=report.keyboard;
         if(!release_ && count_){head_=static_cast<std::uint8_t>((head_+1)%queue_.size());--count_;}
     }
     void completed(std::uint8_t interface){
@@ -82,6 +92,7 @@ private:
     CalcKeyboardReport current_{};
     CalcKeyboardOutputHandle handle_{},generation_{};
     std::uint8_t head_{},count_{},leds_{},buttons_{},release_{3},inflight_interface_{},inflight_release_{};
+    std::uint16_t consumer_{};
     bool connected_{},inflight_{};
 };
 }

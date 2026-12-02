@@ -1,5 +1,5 @@
 #pragma once
-#include "receiver.hpp"
+#include <calc/keyboard_receiver.hpp>
 #include <calc/ui.hpp>
 #include "../../common/text_line.hpp"
 
@@ -30,7 +30,7 @@ inline CalcResult pair_receiver(const CalcApi* os,const CalcBleClientApi* api,ca
         if(!pairing && clock()>=next){
             for(unsigned i=0;started && i<64;++i){
                 CalcBluetoothPeer p{};if(api->peer(api->context,0,i,&p)!=CALC_OK)break;
-                if(!receiver_name(p.name))continue;
+                if(!calc::receiver::receiver_name(p.name))continue;
                 auto end=peers.begin()+count;
                 if(std::any_of(peers.begin(),end,[&](const auto& known){return known.token==p.token;}))continue;
                 if(count==peers.size())break;

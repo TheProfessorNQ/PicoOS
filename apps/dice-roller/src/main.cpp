@@ -402,16 +402,24 @@ CalcResult read_article(const CalcApi* api, Catalog& catalog, const Article& art
 
 std::array<std::uint16_t, Catalog::maximum> matches;
 
-CalcResult browse(const CalcApi* api, bool saved) {
+constexpr unsigned editions[]{0, 2014, 2024};
+constexpr std::string_view edition_labels[]{"F1: Both editions", "F1: 2014 rules", "F1: 2024 rules"};
+
+enum class Library { references, bookmarks, monsters };
+
+CalcResult browse(const CalcApi* api, Library library, unsigned& edition_index) {
+    const bool saved = library == Library::bookmarks;
+    const bool monsters = library == Library::monsters;
     Canvas canvas(api->display);
     Catalog catalog(api);
     Bookmarks bookmarks(api->files);
     const bool ready = catalog.open();
-    TextBox<48> search(1,{8,60,304,25});
+    TextBox<48> search(1,{8,60,184,25});
+    Button edition(4,{196,60,116,25},edition_labels[edition_index]);
     ListBox list(2,{8,93,304,179});
     picoos::terminal_ui::TextLine<64> status(3,{10,280,300,10},gold,background);
-    Form<3> form;
-    form.add(search); form.add(list); form.add(status); form.focus(1);
+    Form<4> form;
+    form.add(search); form.add(list); form.add(edition); form.add(status); form.focus(1);
     constexpr unsigned per_page = 10;
     std::array<Text<150>,per_page> labels{};
     std::array<std::string_view,per_page> views{};
@@ -422,11 +430,13 @@ CalcResult browse(const CalcApi* api, bool saved) {
         if (filter) {
             found = 0;
             if (!ready || (saved && !bookmarks.available()) ||
-                !catalog.search(applied.view(), saved ? &bookmarks : nullptr, matches, found)) {
+                !catalog.search(applied.view(), saved ? &bookmarks : nullptr, matches, found, editions[edition_index],
+                                monsters ? "Creature" : "")) {
                 found = 0;
                 status.set_text(saved && !bookmarks.available() ? "Bookmarks unavailable" : "Reference data unavailable");
             } else if (!found) {
-                status.set_text(saved && applied.view().empty() ? "No bookmarks yet. Use F4 in an article." : "No matching titles");
+                status.set_text(saved && !edition_index && applied.view().empty() ? "No bookmarks yet. Use F4 in an article." :
+                    saved ? "No matching bookmarks" : monsters ? "No matching creatures" : "No matching titles");
             }
             if (first >= found) first = found ? ((found-1)/per_page)*per_page : 0;
             filter = false; fill = true;
@@ -438,7 +448,8 @@ CalcResult browse(const CalcApi* api, bool saved) {
                 if (!catalog.get(matches[first+i],a)) return CALC_ERROR_IO;
                 auto& label = labels[i];
                 label = {}; label.integer(a.year); label.add("  "); label.add(a.title.view());
-                label.add(" / "); label.add(a.category.view()); views[i]=label.view();
+                if (!monsters) { label.add(" / "); label.add(a.category.view()); }
+                views[i]=label.view();
             }
             list.set_items({views.data(),n});
             list.set_selected(selected);
@@ -446,7 +457,7 @@ CalcResult browse(const CalcApi* api, bool saved) {
             if (n) {
                 Text<64> range;
                 range.integer(first+1); range.add("-"); range.integer(first+n);
-                range.add(" of "); range.integer(found); range.add(" articles");
+                range.add(" of "); range.integer(found); range.add(monsters ? " creatures" : " articles");
                 status.set_text(range.view());
             }
             fill = false;
@@ -454,8 +465,10 @@ CalcResult browse(const CalcApi* api, bool saved) {
         CalcResult draw = CALC_OK;
         if (full) {
             draw = canvas.clear(background);
-            if (draw == CALC_OK) draw = canvas.text(10,9,saved ? "BOOKMARKED ARTICLES" : "REFERENCES",gold,2);
-            if (draw == CALC_OK) draw = canvas.text(10,44,"Search titles   Enter: show matches",muted);
+            if (draw == CALC_OK) draw = canvas.text(10,9,saved ? "BOOKMARKED ARTICLES" :
+                monsters ? "MONSTER MANUAL" : "REFERENCES",gold,2);
+            if (draw == CALC_OK) draw = canvas.text(10,44,monsters ? "Creature name   Enter: show matches" :
+                "Search titles   Enter: show matches",muted);
             if (draw == CALC_OK) draw = canvas.text(10,304,"F2/F3: prev/next   Tab: focus   Esc: back",muted);
             if (draw == CALC_OK) draw = form.draw(canvas);
             full = false;
@@ -475,7 +488,15 @@ CalcResult browse(const CalcApi* api, bool saved) {
                 continue;
             }
         }
-        const auto action = form.handle(event);
+        const bool edition_key = event.type == CALC_INPUT_EVENT_KEY_DOWN && event.key == CALC_KEY_MENU;
+        const auto action = edition_key ? EventResult{} : form.handle(event);
+        if (edition_key || (action.action == Action::activated && action.control_id == 4)) {
+            edition_index = (edition_index+1) % std::size(editions);
+            edition.set_text(edition_labels[edition_index]);
+            applied = {}; applied.add(search.text());
+            first = selected = 0; filter = true;
+            continue;
+        }
         if (action.action != Action::activated) continue;
         if (action.control_id == 1) {
             applied = {}; applied.add(search.text());
@@ -493,12 +514,13 @@ CalcResult browse(const CalcApi* api, bool saved) {
 
 CalcResult home(const CalcApi* api, const CalcLaunchInfo* launch) {
     Canvas canvas(api->display);
-    constexpr std::array<std::string_view,3> options{"Dice Roller", "References", "Bookmarked articles"};
+    constexpr std::array<std::string_view,4> options{"Dice Roller", "References", "Bookmarked articles", "Monster Manual"};
     ListBox menu(1,{12,55,296,90});
     menu.set_items(options);
     Form<1> form; form.add(menu); form.focus(1);
     bool full = true;
     bool reference_error = false;
+    unsigned edition_index = 0;
     for (;;) {
         CalcResult result = CALC_OK;
         if (full) {
@@ -522,7 +544,9 @@ CalcResult home(const CalcApi* api, const CalcLaunchInfo* launch) {
             result = run_dice(api,launch,back);
             if (!back) return result;
         } else {
-            result = browse(api,menu.selected_index()==2);
+            const auto library = menu.selected_index()==1 ? Library::references :
+                menu.selected_index()==2 ? Library::bookmarks : Library::monsters;
+            result = browse(api,library,edition_index);
             reference_error = result == CALC_ERROR_IO;
             if (reference_error) result = CALC_OK;
         }

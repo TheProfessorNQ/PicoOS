@@ -1028,6 +1028,8 @@ typedef struct CalcKeyboardOutputApi {
     CalcResult (*close)(void*, CalcKeyboardOutputHandle);
     /* Relative mouse: buttons bits0..4, each delta -127..127. Same output owner. */
     CalcResult (*pointer)(void*, CalcKeyboardOutputHandle, uint32_t buttons, int32_t x, int32_t y, int32_t wheel);
+    /* Optional 16-bit HID Consumer usage, zero releases. */
+    CalcResult (*consumer)(void*, CalcKeyboardOutputHandle, uint32_t usage);
 } CalcKeyboardOutputApi;
 
 /* App-defined BLE peripheral, one central. Arrays are
@@ -1114,7 +1116,7 @@ typedef struct CalcBluetoothHidStatus {
     uint32_t struct_size, state, subscriptions, queued;
 } CalcBluetoothHidStatus;
 enum { CALC_BT_HID_IDLE, CALC_BT_HID_WAITING, CALC_BT_HID_CONNECTED,
-       CALC_BT_HID_CLOSING, CALC_BT_HID_FAILED };
+       CALC_BT_HID_CLOSING, CALC_BT_HID_FAILED, CALC_BT_HID_SUSPENDED };
 typedef struct CalcBluetoothHidApi {
     uint32_t struct_size; void* context;
     CalcResult (*peer)(void*, uint32_t index, CalcBluetoothPeer*);
@@ -1125,6 +1127,9 @@ typedef struct CalcBluetoothHidApi {
     CalcResult (*consumer)(void*, uint32_t session, uint32_t usage);
     CalcResult (*gamepad)(void*, uint32_t session, const CalcGamepadReport*);
     CalcResult (*close)(void*, uint32_t session);
+    /* Optional tail. Opaque per-host key for local preferences, stable across
+       alias changes and restarts. Never use it as a session or peer token. */
+    CalcResult (*preference_key)(void*, uint32_t peer, uint64_t* key);
 } CalcBluetoothHidApi;
 /* ABI 0.26 BLE central/GATT client. One explicit target, one pending request.
  * Peer tokens are run-local and addresses remain OS-owned. UUIDs are canonical
@@ -1293,7 +1298,7 @@ static inline int calc_bluetooth_input_is_available(const CalcApi* a) {
 static inline int calc_bluetooth_hid_is_available(const CalcApi* a) {
     return a && a->struct_size >= sizeof(CalcApi) && (a->abi_version >> 16u)==0u && a->abi_version >= 26u &&
         (a->capabilities & CALC_CAPABILITY_BLUETOOTH_HID) && a->bluetooth_hid &&
-        a->bluetooth_hid->struct_size >= sizeof(CalcBluetoothHidApi) &&
+        a->bluetooth_hid->struct_size >= offsetof(CalcBluetoothHidApi, preference_key) &&
         a->bluetooth_hid->peer && a->bluetooth_hid->open && a->bluetooth_hid->status &&
         a->bluetooth_hid->keyboard && a->bluetooth_hid->pointer &&
         a->bluetooth_hid->consumer && a->bluetooth_hid->gamepad && a->bluetooth_hid->close;
@@ -1320,7 +1325,7 @@ static inline int calc_keyboard_output_is_available(const CalcApi* a) {
     return a && a->struct_size >= offsetof(CalcApi, keyboard_output)+sizeof(a->keyboard_output) &&
         (a->abi_version >> 16u)==0u && a->abi_version>=28u &&
         (a->capabilities & CALC_CAPABILITY_KEYBOARD_OUTPUT) && a->keyboard_output &&
-        a->keyboard_output->struct_size >= sizeof(CalcKeyboardOutputApi) &&
+        a->keyboard_output->struct_size >= offsetof(CalcKeyboardOutputApi, consumer) &&
         a->keyboard_output->status && a->keyboard_output->open &&
         a->keyboard_output->send && a->keyboard_output->close && a->keyboard_output->pointer;
 }

@@ -1138,4 +1138,6 @@ Numeric TCP opens may set `CALC_TCP_OPEN_ETHERNET_ONLY` or `CALC_TCP_OPEN_WIFI_O
 
 ### In-app receiver enrollment
 
+The SDK header calc/keyboard_receiver.hpp negotiates input report layouts on the dedicated receiver over the existing BLE client ABI. It can send app-defined HID input fields and matching reports. See accessories/keyboard-receiver/README.md for field limits, wire format and a joystick example.
+
 Check the optional CalcBleClientApi tail and receiver_pairing_version before using pair_begin and pair_state. Scan, select a receiver token and begin pairing while its physical enrollment window is open. WAIT continues asynchronously. SAVED confirms that the bond and receiver metadata were stored. Cancel with scan(context, 0). Peer selector 2 lists button-enrolled receivers and re-encrypts the selected bond with a 16-byte LE Secure Connections key. Selector 1 retains the normal saved-peer list and the ordinary pairing policy.

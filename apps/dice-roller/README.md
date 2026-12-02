@@ -1,18 +1,26 @@
 # D&D Companion
 
-Version 0.3.8 for the standard Pico 2 W. Install `dice-roller.capp` over the
+Version 0.5.0 for the standard Pico 2 W. Install `dice-roller.capp` over the
 old file at the same SD location. The launcher displays D&D Companion with
 the original D20 icon. Its application ID, dice history and color preference
 carry over.
 
-The home menu opens Dice Roller, References or Bookmarked articles. In either
+The home menu opens Dice Roller, References, Bookmarked articles or Monster Manual. In each
 article list, type any part of a title and press Enter. Search ignores case.
+F1 cycles through both editions, 2014, and 2024. The selection applies to
+all three article lists until you exit the app.
 Use Up/Down and Enter to open a result, F2/F3 to page through matches, and Tab
 to edit the query. An empty query shows the entire list. Inside an article,
 the arrows turn pages and F4 adds or removes its bookmark. Escape returns to
 the previous view. Up to 256 bookmarks persist in private app storage.
 
-Class articles include available traits, features by level, spellcasting and subclass information for their edition. Article titles remain visible while paging.
+Monster Manual contains the 325 creature stat blocks from the 2014 SRD fixtures
+and 331 from the 2024 fixtures. Search by creature name and use F1 to pick an
+edition. Each entry opens with combat statistics and groups its traits, actions,
+reactions and legendary options where applicable. Creature bookmarks also appear
+in Bookmarked articles.
+
+Class articles include available traits, features by level, spellcasting and subclass information for their edition. Search for **Bard Spell Slots**, for example, to see its full slot progression with character-class levels down the left and spell levels across the top. Bookmarks for individual spell-level columns open the combined table for the same class and edition. Other progressions have searchable names such as **Wild Shape Uses by Druid Level**. Article titles remain visible while paging.
 
 The two immutable resources hold the title index and individually compressed
 pages. This release uses the archived Open5e SRD 5.1 and 5.2 fixtures for the

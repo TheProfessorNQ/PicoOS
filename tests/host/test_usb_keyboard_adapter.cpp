@@ -11,6 +11,7 @@ unsigned usb_critical_depth{};
 
 namespace {
 bool callback{}, mounted{}, suspended{}, ready{true}, accept{true}, sof{};
+std::vector<std::uint16_t> media_sent;
 bool remote_allowed{};
 unsigned wake_requests{};
 std::uint32_t now_us{};
@@ -39,9 +40,10 @@ void release_barrier() {
 }
 bool tud_hid_n_ready(std::uint8_t instance) { check(callback && instance<2,"foreground called USB stack");return ready && mounted && !suspended; }
 bool tud_hid_n_report(std::uint8_t instance,std::uint8_t id,const void* bytes,std::uint16_t size) {
-    check(callback && id==0 && instance<2 && size==(instance?5:8),"bad report submission/context");
+    check(callback && ((instance==0 && id==0 && size==8) || (instance==1 && ((id==1 && size==5) || (id==2 && size==2)))),"bad report submission/context");
     if (!accept) return false;
     last_instance=instance;
+    if(id==2){std::uint16_t usage;std::memcpy(&usage,bytes,2);media_sent.push_back(usage);return true;}
     if(instance){calc::hid::PointerReport r{};std::memcpy(&r,bytes,sizeof(r));mouse_sent.push_back(r);return true;}
     CalcKeyboardReport r{};std::memcpy(&r,bytes,sizeof(r));sent.push_back(r);return true;
 }
@@ -150,7 +152,7 @@ int main() {
     check(api->pointer(nullptr,handle,2,7,-3,0)==CALC_OK,"mouse queue");
     frame();check(mouse_sent.back().buttons==2 && mouse_sent.back().x==7 && mouse_sent.back().y==-3,"mouse wire payload");
     usb([&]{
-        check(tud_hid_get_report_cb(1,0,HID_REPORT_TYPE_INPUT,bytes.data(),5)==5 && bytes[0]==2 && bytes[1]==0 && bytes[2]==0,"GET_REPORT must not replay relative motion");
+        check(tud_hid_get_report_cb(1,1,HID_REPORT_TYPE_INPUT,bytes.data(),5)==5 && bytes[0]==2 && bytes[1]==0 && bytes[2]==0,"GET_REPORT must not replay relative motion");
     });complete();
     const auto mouse_before=mouse_sent.size();
     suspended=true;remote_allowed=true;usb([]{tud_suspend_cb(true);});
@@ -161,6 +163,9 @@ int main() {
     frame();complete();frame();complete();
     check(mouse_sent.size()==mouse_before+2 && mouse_sent[mouse_before].buttons==1 &&
           mouse_sent[mouse_before].x==3 && mouse_sent.back().buttons==0,"mouse click order survives USB wake");
+    check(api->consumer(nullptr,handle,0x224)==CALC_OK,"Back queues");
+    frame();complete();check(media_sent.back()==0x224,"Consumer usage on report 2");
     check(api->close(nullptr,handle)==CALC_OK,"explicit close");release_barrier();
+    check(media_sent.size()==2 && media_sent.back()==0,"held media released on exit");complete();
     std::cout<<"Resident USB callbacks: backpressure, GET/SET_REPORT, exit, suspend, failure and 100 reconnects passed\n";
 }

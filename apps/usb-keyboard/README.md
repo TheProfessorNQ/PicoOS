@@ -35,6 +35,24 @@ selection and bounded report queues. Neither transports input before explicit
 activation. Bluetooth host LED feedback is not implemented; turn host Caps Lock
 off for matching letter case. The app includes no joystick hardware driver.
 
+### Media mode (0.7.0)
+
+After connecting, Ctrl+[ toggles media mode and Ctrl+] switches to mouse.
+Typing, arrows and Enter still work in media mode.
+
+| Key | Action |
+| --- | --- |
+| Esc | Back |
+| Shift+Tab (Home) | Home |
+| F1 | Play/Pause |
+| F2 / F3 | Previous / Next track |
+| F4 / F5 | Volume down / up |
+
+Direct Bluetooth restores the last mode for each bonded host. USB cable and
+USB receiver sessions start in keyboard mode when you press Enter. F2 starts
+in mouse mode on any route. The dedicated receiver needs the media-capable UF2.
+The host decides how each Consumer usage behaves in the foreground application.
+
 Version0.2.1 keeps USB host suspension separate from cable disconnection.
 Enable waits up to five seconds for initialization/wake; no second click is
 needed. If the computer refuses remote wake, the app asks you to wake it manually.

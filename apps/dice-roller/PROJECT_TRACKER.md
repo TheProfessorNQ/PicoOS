@@ -1,8 +1,14 @@
 # D&D Companion tracker
 
-Last updated: 2026-11-25
+Last updated: 2026-12-02
 
 ## Current snapshot
+
+- 2026-12-02 - D&D Companion 0.5.0 is in App Repo. Monster Manual opens 656 edition-specific SRD stat blocks. Next device check: open a familiar monster from the manual.
+
+- 2026-12-02 - D&D Companion 0.4.1 adds an F1 edition filter shared by both article lists during the session. Standard package and host reader checks passed. Next device check: search for Bard Spell Slots in either edition.
+
+- 2026-12-02 - D&D Companion 0.4.0 packages 4,202 audited 2014/2024 articles. Spell slots now use a two-page class table per edition. Next on the Calc: open the update from App Repo and browse a familiar class.
 
 - D&D Companion 0.3.8 is built and package-validated. F1 through F6 each fill the expression and immediately roll one die. Six or more dice still share one representative animation. Next is transfer and the pending on-device timing check.
 
@@ -229,3 +235,15 @@ D&D Companion 0.3.7 animates individual dice through five. For six or more it co
 ### 2026-11-25 — One-press die shortcuts
 
 The six die keys and their matching buttons now roll once and leave the expression focused for editing or rerolling. Host UI tests passed for all six mappings, activation from Help, a focused die button, Enter reroll and editing after a shortcut. The standard Pico 2 W package passed validation and its stack check. The Pico USB port was absent, so installation remains pending.
+
+### 2026-12-02 - D&D Companion reference review
+
+Combined 110 spell-slot column records into 14 class tables and redirected existing bookmarks. Corrected third-level slot counts in five SRD 5.1 class progressions, mislabeled class and rules articles, fraction rendering, flattened tables, weapon properties, and the missing 2024 Greater Invisibility effect. Catalog-wide checks cover duplicate labels, numeric-only titles and fixture placeholders. The host reader decoded every page and rendered a Bard table. Standard Pico 2 W package and stack checks passed. Signed update published to App Repo at 2b6e664. Physical acceptance remains pending.
+
+### 2026-12-02 - D&D Companion edition filtering and rule corrections
+
+F1 cycles Both / 2014 / 2024 with the current title query. Corrected misleading generated creature attacks, legendary action costs, spell targets and material-consumption labels. Restored the 2014 Grappler pin rule from SRD 5.1. Host checks decoded all pages, exercised switching editions with a typed query and opening filtered bookmarks, and verified Cat, Augury and Grappler regressions. Standard Pico 2 W build and stack checks passed. Full independent editorial verification of every rule remains open.
+
+### 2026-12-02 - Monster Manual
+
+The home menu now opens a creature-only view of the existing catalog, sharing edition selection, article identities and bookmarks. Reformatted combat statistics and grouped traits and actions. Verified all 1,933 action descriptions and 858 trait descriptions against the archived fixture text. Host navigation, search, edition filtering, bookmark and page decoding checks passed. Inspected the rendered 2024 Aboleth and built the standard Pico 2 W package. Published signed app 0.5.0 to App Repo (020e71a). Physical device use pending.

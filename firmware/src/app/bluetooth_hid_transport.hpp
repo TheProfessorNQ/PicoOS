@@ -11,7 +11,7 @@ namespace calc::app::bluetooth {
 // Manager owns radio initialization/bonds; this adapter owns only the HID role.
 class HidTransport final {
 public:
-    explicit HidTransport(Manager& manager) : manager_(manager), owner_(manager.model()), classic_(manager) {}
+    explicit HidTransport(Manager& manager, std::uint8_t (*battery)()=nullptr) : manager_(manager), owner_(manager.model()), classic_(manager), battery_(battery) {}
     HidTransport(const HidTransport&) = delete;
     HidTransport& operator=(const HidTransport&) = delete;
     [[nodiscard]] bool initialize();
@@ -39,14 +39,19 @@ private:
                            std::uint16_t id, std::uint16_t size, std::uint8_t* out);
     void event(const std::uint8_t* data, std::uint16_t size);
     void pump();
+    bool advertise_selected(bool slow);
     void stop_advertising();
+    bool slow_advertising_{};
+    std::uint32_t advertising_started_{};
     void authenticate();
     static HidTransport* instance_;
     Manager& manager_;
     calc::bluetooth::hid::Owner owner_;
     ClassicHidTransport classic_;
     CalcBluetoothHidApi api_{};
-    bool pair_pending_{};
+    std::uint8_t (*battery_)(){};
+    std::uint32_t last_battery_{};
+    bool sampled_battery_{}, pair_pending_{};
     std::array<hids_device_report_t, calc::bluetooth::hid::report_count> reports_{};
     btstack_packet_callback_registration_t hci_{}, sm_{};
     bool initialized_{}, attempted_{}, claimed_{}, advertising_{}, send_pending_{}, disconnect_pending_{};
