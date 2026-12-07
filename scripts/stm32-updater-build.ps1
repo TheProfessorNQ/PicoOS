@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('CKS32F103RBT6', 'STM32F103R8T6')]
+    [string]$Controller = 'CKS32F103RBT6'
+)
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Lock = Get-Content -LiteralPath (Join-Path $Root 'dependencies.lock.json') -Raw | ConvertFrom-Json
@@ -8,6 +11,12 @@ $Bin = Join-Path $Root "$($Lock.local_dependencies.arduino_cli.data_directory)/p
 $Compiler = Join-Path $Bin 'arm-none-eabi-g++.exe'
 if (-not (Test-Path -LiteralPath $Compiler)) { throw 'Pinned STM32 compiler missing.' }
 $Output = Join-Path $Root 'build/stm32-resident-updater'
+$BoardFlags = @()
+if ($Controller -eq 'STM32F103R8T6') {
+    $Output = Join-Path $Root 'build/stm32-resident-updater-r8'
+    $BoardFlags = @('-DPICOOS_RESIDENT_STM32F103R8=1')
+}
+Write-Output "Resident target: $Controller"
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
 $Sources = @('controller/src/updater.cpp', 'controller/src/update_flash.cpp', 'controller/src/update_i2c.cpp',
     'controller/src/update_power.cpp', 'controller/boards/picocalc/update_flash_mmio.cpp',
@@ -16,7 +25,7 @@ $Sources = @('controller/src/updater.cpp', 'controller/src/update_flash.cpp', 'c
 $Objects = @()
 foreach ($Source in $Sources) {
     $Object = Join-Path $Output ((Split-Path $Source -Leaf) + '.o')
-    & $Compiler -mcpu=cortex-m3 -mthumb -Os -std=c++20 -ffreestanding -fno-builtin -fno-exceptions -fno-rtti `
+    & $Compiler @BoardFlags -mcpu=cortex-m3 -mthumb -Os -std=c++20 -ffreestanding -fno-builtin -fno-exceptions -fno-rtti `
         -fno-threadsafe-statics -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage `
         -ffunction-sections -fdata-sections -Wall -Wextra -Werror `
         -I (Join-Path $Root 'controller/include') -c (Join-Path $Root $Source) -o $Object

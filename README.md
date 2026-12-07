@@ -2,6 +2,8 @@
 
 ![PicOS wordmark](assets/branding/picos-wordmark-master.png)
 
+**Installing on an older PicoCalc?** Check the controller marking first. The [STM32F103R8T6 image and instructions](controller/variants/STM32F103R8T6/README.md) are separate from the 128 KiB CKS image in the [developer handoff](docs/DEVELOPER_HANDOFF.md).
+
 PicoOS is a native application shell under active development for the ClockworkPi PicoCalc
 using a standard Raspberry Pi Pico 2 W. Its interaction model is inspired by calculator
 shells such as Cesium: applications live on the SD card, appear in an icon-based

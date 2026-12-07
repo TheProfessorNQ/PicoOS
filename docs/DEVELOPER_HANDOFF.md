@@ -1,5 +1,7 @@
 # Set up a second PicoOS development machine
 
+**Check the keyboard controller marking before installing it.** For **STM32F103R8T6** use the [64 KiB image and recovery guide](../controller/variants/STM32F103R8T6/README.md) in this checkout. The Preview 12 first-install BIN is for CKS32F103RBT6 only. Leave the factory keyboard installed while confirming the older board's wiring and backup.
+
 Use the private repository's `main` branch for ongoing development. The [Preview 12 developer release](https://github.com/TheProfessorNQ/PicoOS/releases/tag/handoff-preview-12) contains the matching downloads for a **ClockworkPi PicoCalc with the standard Raspberry Pi Pico 2 W**. Sign in to GitHub with the account that has access to the repository.
 
 This source snapshot corresponds to PicoOS Preview 25, Keyboard 0.8.1 and D&D Companion 0.5.0. Install Preview 25 from F5 > System Update, then use App Repo for app updates. On the Preview 12 starter card, App Repo is named **App Store** until its first update. [Public Preview 25](https://github.com/TheProfessorNQ/PicoOS-Releases/releases/tag/os-25)
@@ -9,7 +11,8 @@ This source snapshot corresponds to PicoOS Preview 25, Keyboard 0.8.1 and D&D Co
 | Run PicoOS apps on Windows x64 | Extract `windows-emulator-preview-12.zip` and run **Launch PicoOS.cmd**. |
 | Install Preview 12 or upgrade an older protected loader | Use `first-install-pico2w.uf2` with the Pico's BOOTSEL drive. |
 | Populate a fresh SD card | Extract `sd-apps.zip` to the card root. It contains all 31 packages, including App Store (now App Repo) and the Diagnostics folder. |
-| Install the extended keyboard controller for the first time | Download `controller-source.zip` and `initial-install.bin`. Read the board-specific installation guide before programming. |
+| Install the extended controller on CKS32F103RBT6 (128 KiB) | Download `controller-source.zip` and `initial-install.bin`. Read the [CKS installation guide](CONTROLLER-PUBLIC-INSTALL.md) before programming. |
+| Install the extended controller on STM32F103R8T6 (64 KiB) | Use the [R8 first-install candidate in this repo](../controller/variants/STM32F103R8T6/README.md). Hardware acceptance pending. |
 | Update an existing PU/1 controller offline | Use `controller-update.pcu` for build `53540114`. |
 | Take screenshots with a Windows GUI or see the board photos | Extract `pc-tools.zip`. |
 

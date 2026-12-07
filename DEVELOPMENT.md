@@ -3,6 +3,11 @@
 For the standard Pico 2 W, the [developer handoff](docs/DEVELOPER_HANDOFF.md)
 lists the matching firmware, controller, SD apps and portable Windows simulator.
 
+For a confirmed 64 KiB **STM32F103R8T6**, use [the R8 build and installation instructions](controller/variants/STM32F103R8T6/README.md).
+`./scripts/stm32-updater-build.ps1 -Controller STM32F103R8T6` selects the separate
+`build/stm32-resident-updater-r8` directory. The default build and coordinated
+release packaging still target the 128 KiB CKS32F103RBT6.
+
 For developer enrollment and independent app releases, see the [App Repo publishing guide](docs/APP_STORE.md).
 
 2026-11-24 `scripts/test-smb-session.ps1` extracts and compiles the production

@@ -34,5 +34,7 @@ FlashIo f103_flash_mmio_8mhz() {
     return {nullptr, read_register, write_register, read_memory, write_halfword, ticks, 800000U};
 }
 std::uint32_t f103_device_id() { return reg(0xE0042000U) & 0xFFFU; }
+std::uint32_t f103_idcode() { return reg(0xE0042000U); }
+std::uint32_t f103_cpu_id() { return reg(0xE000ED00U); }
 std::uint16_t f103_flash_kib() { return *reinterpret_cast<volatile const std::uint16_t*>(0x1FFFF7E0U); }
 }

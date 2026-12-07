@@ -231,6 +231,34 @@ void flash_register_checks() {
     require(receiver.commit(7) == Result::ok, "register commit"); drain(receiver);
     require(receiver.state() == State::complete && bootable(flash) && regs.cr == 0x80, "register install/lock");
     regs.memory.intact();
+    // The ST part can lose access to the debug registers at normal power-on.
+    constexpr auto m3 = 0x411FC231U;
+    F103Flash standalone(regs.io(), 0, 64, FlashPart::stm32f103r8, m3);
+    auto normal = standalone.interface();
+    require(bootable(normal), "R8 standalone boot after a verified install");
+    Receiver rewrite(normal);
+    require(rewrite.begin(7, describe(image)) == Result::ok, "R8 standalone begin");
+    drain(rewrite); send(rewrite, image);
+    require(rewrite.commit(7) == Result::ok, "R8 standalone commit");
+    drain(rewrite);
+    require(bootable(normal) && regs.cr == 0x80, "R8 standalone update and relock");
+    regs.memory.intact();
+    auto reject = [](FlashPart target, std::uint32_t id, std::uint16_t size, std::uint32_t cpu) {
+        Registers r;
+        F103Flash candidate(r.io(), id, size, target, cpu);
+        auto f = candidate.interface();
+        std::uint8_t byte{};
+        require(!f.read(f.context, app_base, &byte, 1) &&
+                !f.erase_page(f.context, app_base) &&
+                !f.program_halfword(f.context, app_base, 0) && !r.writes,
+                "incorrect board identity must fail before flash access");
+    };
+    reject(FlashPart::stm32f103r8, 0, 128, m3);
+    reject(FlashPart::stm32f103r8, 0, 64, 0);
+    reject(FlashPart::stm32f103r8, 0, 64, 0x410FC241U);
+    reject(FlashPart::stm32f103r8, 0x10000000U, 64, m3);
+    reject(FlashPart::stm32f103r8, 0x412, 64, m3);
+    reject(FlashPart::cks32f103rb, 0, 128, m3);
     Registers wrong; F103Flash bad_chip(wrong.io(), 0x412, 64, FlashPart::stm32f103r8); auto denied = bad_chip.interface();
     require(!denied.erase_page(denied.context, app_base) && wrong.writes == 0, "wrong chip unlocked");
     F103Flash bad_size(wrong.io(), device_id, 128, FlashPart::stm32f103r8); denied = bad_size.interface();

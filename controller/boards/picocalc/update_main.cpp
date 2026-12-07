@@ -38,10 +38,15 @@ extern "C" [[noreturn]] void updater_main() {
     }
     recovery_trace_pmu_done();
     recovery_trace("UPD PMU ready");
+#if defined(PICOOS_RESIDENT_STM32F103R8)
+    F103Flash device(f103_flash_mmio_8mhz(), f103_idcode(), f103_flash_kib(),
+                     FlashPart::stm32f103r8, f103_cpu_id());
+#else
     // CPI2.0 exact-unit photograph and capacity register, 2026-11-23.
     // See docs/STM32_RECOVERY.md; this does not broaden the update address range.
     F103Flash device(f103_flash_mmio_8mhz(), f103_device_id(), f103_flash_kib(),
                      FlashPart::cks32f103rb);
+#endif
     GuardedFlash guarded{device.interface(), power};
     Receiver receiver(guarded.interface());
     I2cReceiver bus(f103_update_i2c1_pins(), receiver);

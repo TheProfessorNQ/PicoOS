@@ -20,12 +20,20 @@ struct FlashIo {
 };
 class F103Flash {
 public:
-    F103Flash(FlashIo io, std::uint32_t chip, std::uint16_t kilobytes, FlashPart part)
-        : io_(io), admitted_(chip == device_id &&
-              ((part == FlashPart::stm32f103r8 && kilobytes == 64) ||
-               (part == FlashPart::cks32f103rb && kilobytes == 128))) {}
+    F103Flash(FlashIo io, std::uint32_t chip, std::uint16_t kilobytes, FlashPart part,
+              std::uint32_t cpu_id = 0)
+        : io_(io), admitted_(part == FlashPart::stm32f103r8
+              ? kilobytes == 64 && r8_identity(chip, cpu_id)
+              : part == FlashPart::cks32f103rb && chip == device_id && kilobytes == 128) {}
     Flash interface() { return {this, read, erase, program}; }
 private:
+    // ST ES096 §2.2.2: DBGMCU_IDCODE can read as *all* zero outside debug.
+    // Only the explicit 64 KiB ST build uses this path. Check ARM Cortex-M3
+    // implementer, architecture and part, ignoring variant and patch numbers.
+    static constexpr bool r8_identity(std::uint32_t idcode, std::uint32_t cpu_id) {
+        return (idcode & 0xFFFU) == device_id ||
+               (idcode == 0 && (cpu_id & 0xFF0FFFF0U) == 0x410FC230U);
+    }
     bool ready();
     bool unlock();
     bool finish();

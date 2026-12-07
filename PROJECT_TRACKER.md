@@ -1,12 +1,14 @@
 # PicoOS Project Tracker
 
-Last updated: 2026-12-02
+Last updated: 2026-12-07
 
 This file is the durable handoff point for future development sessions. Read it
 before starting work, update it before ending work, and append a short entry to
 the session log whenever material progress or a design decision is made.
 
 ## Current snapshot
+
+- 2026-12-07 - Added a private [STM32F103R8T6 64 KiB first-install candidate](controller/variants/STM32F103R8T6/README.md) for Phil. Decision: separate resident loaders, shared PU/1 application. Next, confirm the older PCB's pinout, ROM ID and capacity, then verify exact-unit backup and restore before installation. No R8 hardware results yet.
 
 - The planned joystick accessory will drive the existing relative mouse output in Keyboard. Receiver mouse movement has passed on Windows. Custom HID layouts are an independent SDK capability.
 
@@ -14016,3 +14018,7 @@ Both devices reported nRF52840-MDBT50Q_RX-verD and S140 6.1.1. Saved each CURREN
 2026-12-02 - User confirmed end-to-end Play/Pause from the Calc through a flashed USB receiver to the PC. This passes the receiver media-key check.
 
 2026-12-02 - User confirmed the future joystick is a mouse input. Its eventual hardware check covers the accessory and pointer mapping. Receiver mouse delivery is already accepted.
+
+### 2026-12-07 - Older PicoCalc controller candidate
+
+Kept the shop CKS build as default and added explicit STM32F103R8T6 selection in an isolated output directory. Only R8 admits the ST all-zero debug-ID erratum with Cortex-M3 and 64 KiB checks. No firmware feed or PicoOS change. The 7,208-byte resident and stock-derived 50,172-byte 53540114 application fit with the PU/1 commit page. The verifier rejected the CKS combined image and matched the R8 image against the published PCU. The CKS loader hash stayed identical. Passed updater tests including 984 simulated interruptions, 18 boot cases and synthetic backup checks. No device flashed. See the R8 guide for physical gates.
