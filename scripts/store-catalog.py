@@ -130,8 +130,13 @@ def write_catalog(feed, publishers, records):
     immutable(feed/"catalogs"/(digest.hex()+".bin"),data)
     path=feed/"catalog.ref"
     temp=path.with_suffix(".tmp")
-    temp.write_bytes(REF+struct.pack("<I",len(data))+digest)
+    reference=REF+struct.pack("<I",len(data))+digest
+    temp.write_bytes(reference)
     temp.replace(path)
+    # Publish the identical pointer and exact snapshot in a single GET.
+    # The running App Repo must still be able to find its own upgrade.
+    temp.write_bytes(reference+data)
+    temp.replace(feed/"catalog.bin")
     print(f"{len(records)} apps in catalog {digest.hex()}")
 
 
@@ -159,6 +164,12 @@ def check_bundle(archive):
 
 if __name__=="__main__":
     import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "snapshot":
+        feed = Path(sys.argv[2]) / "store"
+        if not (feed/"catalog.ref").is_file():
+            raise ValueError("No catalog to repack")
+        write_catalog(feed,*load(feed))
+        sys.exit(0)
     if len(sys.argv) == 3 and sys.argv[1] == "check-bundle":
         check_bundle(Path(sys.argv[2]))
         sys.exit(0)

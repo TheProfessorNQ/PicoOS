@@ -6,6 +6,19 @@ The App Repo is included in the [starter SD apps](DEVELOPER_HANDOFF.md) for the 
 
 Open **App Repo** from the launcher with a working network route, a set clock and a writable SD card. F1 refreshes the catalog. F2 cycles through All, Updates and New. Highlight a title and press Enter for its installed version, offered version and size. Press Enter on that screen to install or update. Escape cancels a download or returns to the list. Exit to the launcher to use the installed app.
 
+App Repo 0.2.0 fetches the live catalog once on entry and once on F1. There
+is no saved catalog on the card. Downloads and refreshes share the verified
+HTTPS connection while it is open. A stale connection gets one fresh attempt
+before any reply has arrived. Incomplete downloads are discarded. Escape
+cancels without retrying. Closing the app releases the connection.
+
+Preview 31 retains local IDs and versions during the launcher's normal scan.
+An unavailable or invalid inventory falls back to an SD audit. Installation
+still checks the actual package and its destination on disk. USB log lines
+starting with `repo ms` split app refresh into connection setup, fetch,
+verification and installed-version lookup. The time to load the App Repo
+executable is separate.
+
 From Preview 4 on, a fresh store install takes its filename from the verified package title, for example `Calculator.capp` or `D&D Companion.capp`. If the filename is occupied, the new file gets an ID suffix. Unsupported filename characters become spaces, and an empty result uses `App`. Updates preserve the existing filename, including UUID names created by Preview 3. You can rename one of those on your SD card and future updates will follow it.
 
 New everyday apps go into `/apps` and new diagnostics into `/apps/Diagnostics`. Identity comes from the package UUID. Updating preserves its existing folder, filename and private app data. A newer local version is labeled **Newer local**. A private development build carrying the same version as a published build counts as installed. Increment the version to deliver a changed binary through the store.
@@ -42,6 +55,15 @@ Assign each new app a unique UUID in `app.toml`. Keep its UUID when updating it 
 ./scripts/apps.ps1 build -Configuration Release -Slug my-app
 ./scripts/publish-store-app.ps1 -Package build/apps-pico2w/packages/my-app.capp -Certificate C:/PicoOS-Publisher/phil.cert -Checkout build/store-binaries -Push
 ```
+
+**Publishers must pull the updated `scripts/store-catalog.py` before publishing.**
+The tool writes `store/catalog.bin` with a 44-byte reference followed by
+the exact catalog bytes. The digest covers those bytes. Include this file,
+`store/catalog.ref`, the immutable catalog and any packages in the same
+commit so both the installed app and its replacement can see the update.
+If an older tool updated only the reference, run
+`./.deps/python-build/python.exe scripts/store-catalog.py snapshot build/store-binaries`
+on a current binary checkout and publish the regenerated combined file.
 
 Use `-Diagnostic` when publishing a diagnostic. On the release owner’s current development PC the initial publisher certificate is in `build/store-seed/owner.cert`. Preserve a copy outside `build`. Only compiled packages, their signed descriptions and public enrollment certificates belong in the public feed.
 
